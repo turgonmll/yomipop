@@ -59,8 +59,10 @@ Android doesn't let background apps read the clipboard. When you copy, it writes
 a line to the system log saying it refused to tell YomiPop. The app watches
 the clipboard part of the log for that line, then opens for a moment to read
 the copied text. Nothing from the log is kept. On Android 13 and newer, Android
-also asks each time the watcher starts (after turning it on or restarting the
-phone) whether YomiPop may read the device logs; choose "Allow one-time access".
+also asks whether YomiPop may read the device logs, and asks only while a
+YomiPop screen is open; so after turning auto-popup on, and after each phone
+restart, it starts working once you have opened YomiPop (or its popup) and chosen
+"Allow one-time access".
 Only one app can read a copy: if another app's copy popup is on (Kata's, for
 example), it wins, so turn that one off. Auto-popup was tested on Android 11 and 16. Text marked sensitive (passwords
 from a password manager) is ignored.

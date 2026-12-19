@@ -108,16 +108,22 @@ class ClipboardWatcherService : Service() {
     private fun watchLog() = thread(name = "clipboard-log", isDaemon = true) {
         running = true
         var failures = 0
+        if (Build.VERSION.SDK_INT >= 33 && !screenShown) Log.i(TAG, "Log reader waits for a YomiPop screen (Android asks for log access then)")
+        while (running && Build.VERSION.SDK_INT >= 33 && !screenShown) Thread.sleep(500)
         while (running) {
             try {
                 val since = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
                 val filter = if (Build.VERSION.SDK_INT > 35) "E ClipboardService" else "ClipboardService:E"
                 val process = Runtime.getRuntime().exec(arrayOf("logcat", "-T", since, filter, "*:S"))
                 logcat = process
+                Log.i(TAG, "Log reader started")
+                var first = true
                 process.inputStream.bufferedReader().forEachLine { line ->
                     failures = 0
+                    if (first) { first = false; Log.i(TAG, "Log reader receives lines") }
                     if (packageName in line) onClipboardChanged()
                 }
+                Log.i(TAG, "Log reader ended")
             } catch (e: Exception) {
                 Log.w(TAG, "Clipboard log watch stopped", e)
             }
@@ -164,6 +170,18 @@ class ClipboardWatcherService : Service() {
     }
 
     companion object {
+        /** A YomiPop screen has been in front since the app process started. */
+        @Volatile private var screenShown = false
+
+        /**
+         * Called whenever a YomiPop screen comes to the front. Android 13+ lets an app read
+         * the device log only after asking the user, and asks only while one of the app's
+         * screens is in front; a request from the background (the watcher starting after
+         * the phone or app restarts) is refused quietly, and the refusal is remembered for
+         * a while. So on Android 13+ the log reader waits for this before it starts.
+         */
+        fun onScreenShown() { screenShown = true }
+
         private const val TAG = "ClipboardWatcher"
         private const val CHANNEL = "auto_popup"
         private const val NOTIFICATION_ID = 1

@@ -105,9 +105,10 @@ fun SettingsScreen(resumes: Int) {
         Spacer(Modifier.height(12.dp))
         Text(
             "While on, a silent notification shows (Android stops background apps without one). " +
-                (if (android.os.Build.VERSION.SDK_INT >= 33) "Android asks once each time auto-popup starts " +
-                    "(after turning it on or restarting the phone) whether YomiPop may read the device logs: " +
-                    "choose \"Allow one-time access\". " else "") +
+                (if (android.os.Build.VERSION.SDK_INT >= 33) "After you turn it on, and after each phone " +
+                    "restart, Android asks the next time a YomiPop screen opens whether YomiPop may read the " +
+                    "device logs: choose \"Allow one-time access\". Until then copies don't open the popup. "
+                else "") +
                 "If another app (such as Kata) also opens a popup when you copy, turn that one off: " +
                 "only one app can read the copied text. " +
                 "Passwords and text without Japanese are ignored. Copied text that opens the popup is " +
