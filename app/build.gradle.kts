@@ -19,9 +19,8 @@ android {
     }
     buildTypes {
         // What install.sh builds: shrunk and optimised (Compose is much smoother than
-        // in a debug build). Signed with the local debug key, so a release build installs
-        // over a debug one and keeps its data and the READ_LOGS grant. No store signing
-        // is set up.
+        // in a debug build). Signed here with the local debug key; install.sh then signs it
+        // with the YomiPop release key when this computer has it (see install.sh).
         release {
             isMinifyEnabled = true
             isShrinkResources = true

@@ -26,6 +26,18 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
 Licensed GPL-3.0 (see `LICENSE`). Status: works and is in daily use, still a
 work in progress. Tested on Android 11.
 
+## Install
+
+Download `YomiPop-<version>.apk` from the
+[Releases](https://github.com/turgonmll/yomipop/releases) page on your phone
+and open it (Android asks you to allow installing from your browser or file
+app once). Android 8 or newer. Then open YomiPop → ☰ → Dictionaries & settings
+and download a dictionary (Jitendex is a good start).
+
+Release APKs are signed with the YomiPop key; its certificate SHA-256 is
+`13:48:F4:A8:AB:59:F9:DC:FA:52:C0:12:A3:AC:FC:93:0E:47:FF:CE:3D:CD:1B:62:70:B0:C0:EE:E5:AF:E4:77`
+(check with `apksigner verify --print-certs`).
+
 ## Privacy
 
 No ads, no analytics, no accounts. The app only goes online for what you ask
@@ -66,9 +78,13 @@ export ANDROID_HOME=~/Android/Sdk        # wherever your SDK is
                        # loader read in cache/last-page.html, for troubleshooting
 ```
 
-Both builds are signed with the SDK's local debug key
-(`~/.android/debug.keystore`), so either installs over the other and keeps the
-app's data and the READ_LOGS grant. No store signing is set up.
+Gradle signs both builds with the SDK's local debug key
+(`~/.android/debug.keystore`). On the maintainer's computer `install.sh` then
+signs them with the YomiPop release key (with a key-rotation lineage from the
+earlier debug key, so older installs update in place) and writes
+`app/build/outputs/YomiPop-<version>.apk`. Without that key your build stays
+debug-signed: it installs over your own earlier builds, but not over a release
+APK (uninstall that first).
 
 ### Tests
 

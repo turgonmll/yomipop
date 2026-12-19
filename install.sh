@@ -19,6 +19,24 @@ command -v javac >/dev/null || { echo "JDK 21 missing (on Debian/Ubuntu: sudo ap
 # Gradle finds the SDK through local.properties; an existing one is left alone.
 [ -f local.properties ] || echo "sdk.dir=$SDK" > local.properties
 ./gradlew --quiet ":app:assemble${VARIANT^}"
+
+# Sign with the YomiPop release key, if this computer has it (the maintainer's
+# ~/.secrets; set YOMIPOP_KEYS to use another folder). Gradle signed with the local
+# debug key, which the app used to be signed with; the lineage file lets phones with
+# that version update in place (APK key rotation), keeping their data.
+# Without the key, the debug-signed APK is used as is.
+KEYS="${YOMIPOP_KEYS:-$HOME/.secrets/personal}"
+if [ -f "$KEYS/yomipop-release.p12" ]; then
+    VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+    SIGNED=app/build/outputs/YomiPop-$VERSION${VARIANT/release/}.apk
+    BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+    "$BT/apksigner" sign --in "$APK" --out "$SIGNED" \
+        --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey \
+        --next-signer --ks "$KEYS/yomipop-release.p12" --ks-pass "file:$KEYS/yomipop-release.pass" --ks-key-alias yomipop \
+        --lineage "$KEYS/yomipop-release.lineage" --rotation-min-sdk-version 28
+    rm -f "$SIGNED.idsig"
+    APK=$SIGNED
+fi
 [ "${1:-}" = build ] && { echo "Built: $APK"; exit 0; }
 
 "$ADB" get-state >/dev/null 2>&1 || { echo "No phone found: plug it in with USB debugging on"; exit 1; }
