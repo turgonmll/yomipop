@@ -1,0 +1,351 @@
+package japreader.lookup
+
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import japreader.Engine
+import japreader.LookupHistory
+import japreader.ImportState
+import japreader.core.dict.DictionaryInfo
+import japreader.ui.AppTheme
+import japreader.ui.LookupPanel
+
+/** Dictionaries, settings (auto-popup) and help; opened from the ☰ menu on YomiPop's main screen. */
+class SettingsActivity : ComponentActivity() {
+    /** Bumped on every resume, so permission status is re-read after visiting Android's settings. */
+    private var resumes by mutableIntStateOf(0)
+
+    override fun onResume() {
+        super.onResume()
+        resumes++
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            AppTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.safeDrawingPadding()) {
+                        val dictionaries by Engine.dictionaries.collectAsState()
+                        var tab by rememberSaveable { mutableIntStateOf(intent.getIntExtra(EXTRA_TAB, TAB_DICTIONARIES)) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                            TabRow(selectedTabIndex = tab, modifier = Modifier.weight(1f)) {
+                                listOf("Dictionaries", "Settings", "Help").forEachIndexed { i, title ->
+                                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
+                                }
+                            }
+                        }
+                        when (tab) {
+                            TAB_DICTIONARIES -> DictionariesScreen(dictionaries, ::displayName)
+                            TAB_SETTINGS -> SettingsScreen(resumes)
+                            else -> HelpScreen()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun displayName(uri: Uri): String =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: "dictionary.zip"
+
+    companion object {
+        const val EXTRA_TAB = "japreader.TAB"
+        const val TAB_DICTIONARIES = 0
+        const val TAB_SETTINGS = 1
+        const val TAB_HELP = 2
+    }
+}
+
+/** Type or paste Japanese to look it up (Search, on YomiPop's main screen). */
+@Composable
+fun SearchScreen() {
+    var query by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(16.dp).imePadding()) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Type or paste Japanese") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        if (query.isBlank()) RecentLookups(onPick = { query = it })
+        else LookupPanel(query.trim(), Modifier.fillMaxWidth())
+    }
+}
+
+/** What you looked up in the popup lately: tap one to look it up again. */
+@Composable
+private fun RecentLookups(onPick: (String) -> Unit) {
+    val entries by LookupHistory.entries.collectAsState()
+    if (entries.isEmpty()) {
+        Text(
+            "Words you look up from other apps (selection menu, Share, the tile or auto-popup) are listed here.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Recent lookups", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        TextButton(onClick = { LookupHistory.clear() }) { Text("Clear") }
+    }
+    val zone = java.time.ZoneId.systemDefault()
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm")
+    androidx.compose.foundation.lazy.LazyColumn {
+        items(entries.size) { i ->
+            val e = entries[i]
+            Row(
+                Modifier.fillMaxWidth().clickable { onPick(e.text) }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(e.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Text(java.time.Instant.ofEpochMilli(e.time).atZone(zone).format(fmt),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** One-tap downloads; [titlePrefix] matches the dictionary's own title once installed. */
+private class Download(val name: String, val titlePrefix: String, val about: String, val url: String)
+
+private val DOWNLOADS = listOf(
+    Download(
+        "Jitendex", "Jitendex",
+        "Best English dictionary: JMdict plus example sentences and notes. 39 MB download, about 200 MB " +
+            "and 5–6 minutes to import. " +
+            "With it you can turn JMdict off.",
+        "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip",
+    ),
+    Download(
+        "JMdict (English)", "JMdict",
+        "Smaller and plainer. 16 MB download, about 100 MB once imported.",
+        "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip",
+    ),
+    Download(
+        "Kanji (KANJIDIC)", "KANJIDIC",
+        "Meaning, readings, school grade and stroke count for each kanji, shown under each result. 1 MB.",
+        "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/KANJIDIC_english.zip",
+    ),
+    Download(
+        "Word frequency (JPDB)", "JPDB",
+        "Ranks results by how common a word is and shows the rank (#184). 6 MB.",
+        "https://raw.githubusercontent.com/Kuuuube/yomitan-dictionaries/main/dictionaries/JPDB_v2.2_Frequency_Kana_2024-10-13.zip",
+    ),
+)
+
+@Composable
+private fun DictionariesScreen(dictionaries: List<DictionaryInfo>, displayName: (Uri) -> String) {
+    val importState by Engine.importState.collectAsState()
+    val running = importState is ImportState.Running
+    var confirmDelete by remember { mutableStateOf<DictionaryInfo?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) Engine.importFromUri(uri, displayName(uri))
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text(
+            "Dictionaries in Yomitan format (.zip), the same files the Yomitan browser extension uses. " +
+                "Results show dictionaries in this order.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        for (d in DOWNLOADS) {
+            val installed = dictionaries.any { it.title.startsWith(d.titlePrefix) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, style = MaterialTheme.typography.titleSmall)
+                    Text(d.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(8.dp))
+                if (installed) Text("Installed", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Button(enabled = !running, onClick = { Engine.importFromUrl(d.url, d.name) }) { Text("Get") }
+            }
+        }
+        // Jitendex contains all of JMdict: with both on, every meaning shows twice.
+        val jmdict = dictionaries.firstOrNull { it.title.startsWith("JMdict") && it.enabled }
+        if (jmdict != null && dictionaries.any { it.title.startsWith("Jitendex") && it.enabled }) {
+            Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Jitendex already includes everything in JMdict, so each meaning shows twice.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { Engine.setEnabled(jmdict.id, false) }) { Text("Turn JMdict off") }
+                }
+            }
+        }
+        OutlinedButton(
+            enabled = !running,
+            onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream")) },
+            modifier = Modifier.padding(top = 4.dp),
+        ) { Text("Import another .zip…") }
+
+        when (val s = importState) {
+            is ImportState.Running -> Card(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("${s.title}: ${s.step}", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    if (s.fraction != null) LinearProgressIndicator(progress = { s.fraction }, modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Keep this screen open until it finishes.", style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            is ImportState.Failed -> StatusCard("Import failed: ${s.message}")
+            is ImportState.Done -> StatusCard("Added ${s.title}.")
+            ImportState.Idle -> Unit
+        }
+
+        Spacer(Modifier.height(16.dp))
+        if (dictionaries.isEmpty() && !running) {
+            Text("No dictionaries yet.", style = MaterialTheme.typography.bodyLarge)
+        }
+        dictionaries.forEachIndexed { i, d ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(d.title, style = MaterialTheme.typography.titleMedium)
+                            Text("%,d entries".format(d.termCount), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = d.enabled, onCheckedChange = { Engine.setEnabled(d.id, it) })
+                    }
+                    d.attribution?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Row {
+                        TextButton(enabled = i > 0, onClick = { Engine.move(d.id, up = true) }) { Text("Up") }
+                        TextButton(enabled = i < dictionaries.lastIndex, onClick = { Engine.move(d.id, up = false) }) { Text("Down") }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(enabled = !running, onClick = { confirmDelete = d }) { Text("Delete") }
+                    }
+                }
+            }
+        }
+    }
+
+    confirmDelete?.let { d ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete ${d.title}?") },
+            text = { Text("You can import it again later.") },
+            confirmButton = { TextButton(onClick = { Engine.delete(d.id); confirmDelete = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun StatusCard(text: String) {
+    Card(onClick = { Engine.clearImportState() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun HelpScreen() {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        HelpItem("From any app", "Select text, then choose \"Look up\" in the menu that appears (you may need ⋮ to see it).")
+        HelpItem("Share", "Share text from any app and pick \"Look up\" for the popup, or \"Read in YomiPop\" to read it with furigana.")
+        HelpItem(
+            "Quick Settings tile",
+            "Copy text, pull down the notification shade, tap \"Look up clipboard\". " +
+                "To add the tile: pull down twice, tap the pencil (edit), drag \"Look up clipboard\" into your tiles.",
+        )
+        HelpItem("Auto-popup on copy", "Optional: copied Japanese opens the popup by itself. Set it up in Settings.")
+        HelpItem(
+            "In the popup",
+            "Tap a word to look it up. Tap again inside the highlighted word for a part of it " +
+                "(大統領 → 統領 → 統); once more starts over. Tap outside the card or press Back to close. " +
+                "Long text gets a \"Read with furigana\" button that opens it in YomiPop.",
+        )
+        HelpItem(
+            "Saving words",
+            "Tap ★ on a result to save the word with its sentence. Words (☰ menu) lists them; its share button exports a " +
+                "file Anki can import (File → Import, tab-separated: word, reading, meaning, sentence, source).",
+        )
+        HelpItem(
+            "Better results",
+            "In Dictionaries, Jitendex adds example sentences and notes, and Word frequency ranks results " +
+                "by how common they are. It also lets YomiPop show furigana only on less common words.",
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Open source (GPL-3.0). Deinflection rules from Yomitan (GPL-3.0); furigana by Kuromoji (Apache-2.0); " +
+                "article text by Mozilla Readability (Apache-2.0). No ads, no tracking; the network is used only " +
+                "for what you ask: dictionary downloads, the news list and pages you open.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun HelpItem(title: String, body: String) {
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.width(4.dp))
+        Text(body, style = MaterialTheme.typography.bodyMedium)
+    }
+}

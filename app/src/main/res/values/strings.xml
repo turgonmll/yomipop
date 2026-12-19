@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">YomiPop</string>
+    <string name="share_read_label">Read in YomiPop</string>
+    <string name="reader_name">YomiPop</string>
+    <string name="process_text_label">Look up</string>
+    <string name="tile_label">Look up clipboard</string>
+</resources>

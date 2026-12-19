@@ -1,0 +1,146 @@
+# YomiPop
+
+A free, open-source Android app for reading Japanese: NHK news and your own
+texts with furigana and tap-to-look-up, and a dictionary popup that works from
+any app. The name: 読み (yomi, reading) + pop, for the popup.
+
+- **Lookup from anywhere**: select text in any app and choose "Look up", share
+  text to YomiPop, use the Quick Settings tile, or (optionally) have a popup
+  open whenever you copy Japanese text. Longer passages open as a furigana card
+  over the app you are in; tap a word for its meaning.
+- **Reader**: NHK news (with photos, an All tab, and stories saved for
+  offline reading for a week), web pages, pasted text, shared links and
+  .txt files (Shift_JIS, EUC-JP and Aozora Bunko markup handled), with furigana
+  on all words, only on less common words, or off. Tap a word to look it up
+  (tap again inside it for a part: 大統領 → 統領 → 統);
+  ‹ › steps through the words of a sentence. Mincho or Gothic font, adjustable
+  size and line spacing.
+- **Dictionaries**: standard Yomitan dictionary files. One-tap downloads for
+  Jitendex, JMdict, KANJIDIC (kanji meanings and readings under each result) and
+  the JPDB frequency list, or import any Yomitan .zip. Conjugated words are
+  found from their dictionary form (食べさせられた → 食べる), and spellings of
+  one entry are shown as one result.
+- **Words**: ★ saves a word with the sentence you found it in; export as a
+  tab-separated file that Anki (File → Import) or a spreadsheet can open.
+
+Licensed GPL-3.0 (see `LICENSE`). Status: works and is in daily use, still a
+work in progress. Tested on Android 11.
+
+## Privacy
+
+No ads, no analytics, no accounts. The app only goes online for what you ask
+for: dictionary downloads, web pages you open, and NHK news. For the photos in
+the News list it reads the start of each listed story's public page for its
+link-preview picture (`og:image`), once per story; pictures are kept in the
+app's cache folder.
+
+News for offline (on by default, Settings → "Save news for offline"): when you
+open the app, it loads NHK's public RSS feeds and then reads each new
+story in a hidden page, the same way it does when you open one, one at a time,
+using your own NHK ONE sign-in. Stories and their photos are kept on the phone
+for a week, then deleted. This also runs on mobile data and tethering unless you
+turn on "Only on Wi-Fi".
+
+Auto-popup on copy (off by default) needs Android's READ_LOGS permission, which
+can only be granted from a computer with adb; the Settings tab explains how.
+Android doesn't let background apps read the clipboard. When you copy, it writes
+a line to the system log saying it refused to tell YomiPop. The app watches
+the clipboard part of the log for that line, then opens for a moment to read
+the copied text. Nothing from the log is kept. Text marked sensitive (passwords
+from a password manager) is ignored.
+
+Popup lookups are listed under Search (recent lookups, on the phone only; clear
+them there). Android's own backup keeps your saved texts, words and settings,
+but not the lookup history and not the dictionaries.
+
+## Building
+
+Needs JDK 21 and the Android SDK (platform 37.2, build-tools 37.0.0,
+platform-tools). Gradle itself is not needed: `./gradlew` downloads it.
+
+```
+export ANDROID_HOME=~/Android/Sdk        # wherever your SDK is
+./install.sh           # build the optimised release app and install it over USB
+./install.sh build     # build only
+./install.sh debug     # debug build; keeps the last web page the article
+                       # loader read in cache/last-page.html, for troubleshooting
+```
+
+Both builds are signed with the SDK's local debug key
+(`~/.android/debug.keystore`), so either installs over the other and keeps the
+app's data and the READ_LOGS grant. No store signing is set up.
+
+### Tests
+
+```
+./gradlew :core:testDebugUnitTest
+```
+
+runs the engine tests on the computer. A small dictionary built inside the
+tests covers import, lookup and furigana without downloads; the tests against
+the real dictionaries need `tools/fetch-test-data.sh` (about 60 MB into
+`testdata/`) and are skipped without it. The SQLite store is tested with
+Robolectric.
+
+### Updating Yomitan's deinflection rules
+
+Needs Node.js:
+
+```
+git clone --depth 1 https://github.com/yomidevs/yomitan /tmp/yomitan
+node tools/export-transforms.mjs /tmp/yomitan core/src/main/assets/ja-transforms.json
+```
+
+`tools/fetch-readability.sh` (needs npm) updates Mozilla Readability in the app's assets.
+
+## Layout
+
+```
+core/     engine (Android library): Yomitan dictionary import, SQLite store,
+          deinflection, lookup, furigana (Kuromoji), text file decoding
+app/      the app (id japreader.app)
+          japreader.reader  main screen, library, news, article loader, reading view
+          japreader.lookup  popup, furigana card, Quick Settings tile,
+                            auto-popup, search, saved words, settings
+          japreader.ui      theme, dictionary result views, image loading
+tools/    rule export, test data and Readability fetch scripts
+```
+
+## Credits
+
+Code and data in this repository:
+
+- [Yomitan](https://github.com/yomidevs/yomitan) (GPL-3.0): the deinflection
+  rules (`core/src/main/assets/ja-transforms.json`, exported by
+  `tools/export-transforms.mjs`); the lookup order and text variants follow
+  its translator (noted in the source files).
+- [Kuromoji](https://github.com/atilika/kuromoji) (Apache-2.0) with the IPADIC
+  dictionary (IPA license, notice included in Kuromoji's NOTICE file) for word
+  splitting and readings.
+- [Mozilla Readability](https://github.com/mozilla/readability) 0.6.0
+  (Apache-2.0, `app/src/main/assets/readability`) to pull article text out of
+  web pages.
+- The auto-popup method (clipboard listener, ClipboardService log line, short
+  focused activity) is the one [KDE Connect](https://invent.kde.org/network/kdeconnect-android)
+  (GPL) uses.
+
+Dictionaries the app downloads when you ask (not included here):
+
+- [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) and
+  [KANJIDIC](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) by the
+  Electronic Dictionary Research and Development Group, CC BY-SA 4.0, in the
+  Yomitan builds from [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
+- [Jitendex](https://jitendex.org), CC BY-SA 4.0.
+- The JPDB frequency list from
+  [Kuuuube/yomitan-dictionaries](https://github.com/Kuuuube/yomitan-dictionaries).
+
+News: NHK's public RSS feeds. Full NHK stories need an NHK ONE sign-in, done by
+you in the app's built-in browser.
+
+## Design
+
+The light look (flat white pages, big bold titles, news with photos,
+readings in red 【よみ】) is modelled on TangoRisto, a Japanese reader that has
+been discontinued; its source has no license, so only the ideas are used, no
+code. The dark theme follows Kata's dark colours (the standard Material dark
+palette), taken from screenshots only. Other projects worth reading: Hoshi Reader, Yomidroid, InstantJPDict.

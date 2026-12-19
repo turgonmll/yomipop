@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: what Google backup keeps. Only your own data (saved texts,
+     words, settings). Lookup history is left out: it can hold copied text, which
+     stays on the phone. Dictionaries (hundreds of MB, downloadable again)
+     would push the app over the 25 MB backup limit, and then nothing at all is backed up. -->
+<full-backup-content>
+    <include domain="file" path="library/" />
+    <include domain="file" path="words.json" />
+    <include domain="sharedpref" path="." />
+</full-backup-content>

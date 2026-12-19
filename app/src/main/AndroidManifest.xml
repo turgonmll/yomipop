@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Only when you ask: downloading dictionaries, the News tab and web pages you open. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only to check for Wi-Fi before saving news in the background. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Auto-popup on copy (off until you turn it on in Settings). READ_LOGS can only be
+         granted over adb; the app reads only ClipboardService lines (ClipboardWatcher.kt). -->
+    <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:name="japreader.App"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_reader"
+        android:theme="@style/Theme.JapReader"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:targetApi="31">
+
+        <!-- Dictionaries, settings and help, opened from the ☰ menu. -->
+        <activity
+            android:name="japreader.lookup.SettingsActivity"
+            android:label="@string/app_name"
+            android:taskAffinity="japreader.reader"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <!-- The only launcher icon: YomiPop (library, news, search, saved words; ☰ for the rest). -->
+        <activity
+            android:name="japreader.reader.ReaderActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale"
+            android:label="@string/reader_name"
+            android:icon="@mipmap/ic_reader"
+            android:taskAffinity="japreader.reader"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Share a link or text → Read in YomiPop. -->
+            <intent-filter android:label="@string/share_read_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- The lookup popup, over whatever app you are in. -->
+        <activity
+            android:name="japreader.lookup.PopupActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale"
+            android:label="@string/process_text_label"
+            android:theme="@style/Theme.JapReader.Popup"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+            <!-- Select text in any app → "Look up". -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Share text → Look up (popup). -->
+            <intent-filter android:label="@string/process_text_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <!-- The Quick Settings tile's way into the popup ("look up what is copied"). Not
+             exported, so other apps cannot make YomiPop read the clipboard. -->
+        <activity-alias
+            android:name="japreader.lookup.ClipboardPopup"
+            android:targetActivity="japreader.lookup.PopupActivity"
+            android:exported="false" />
+
+        <!-- Auto-popup: invisible window that reads the clipboard after a copy. -->
+        <activity
+            android:name="japreader.lookup.ClipboardProbeActivity"
+            android:theme="@style/Theme.JapReader.Probe"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:exported="false" />
+
+        <service
+            android:name="japreader.lookup.ClipboardWatcherService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Watches for copied Japanese text to show a dictionary popup" />
+        </service>
+
+        <receiver
+            android:name="japreader.lookup.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Shares the exported word list (cache/export only) with the app you pick. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="japreader.app.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- Quick Settings tile: look up what you last copied. -->
+        <service
+            android:name="japreader.lookup.ClipboardTileService"
+            android:label="@string/tile_label"
+            android:icon="@drawable/ic_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

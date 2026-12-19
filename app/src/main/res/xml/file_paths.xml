@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the word-list export is shared with other apps. -->
+<paths>
+    <cache-path name="export" path="export/" />
+</paths>

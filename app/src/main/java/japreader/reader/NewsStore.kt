@@ -1,0 +1,203 @@
+package japreader.reader
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.ZonedDateTime
+
+/**
+ * News kept on the phone for a week, so stories open at once and without a connection:
+ * the feed lists (filesDir/news/feeds.json) and each story's text
+ * (filesDir/news/stories/, one JSON file each), read in the background by
+ * [NewsPrefetcher] while the app is open. Anything older than [KEEP_MS] is deleted.
+ */
+object NewsStore {
+    const val KEEP_MS = 7L * 24 * 60 * 60 * 1000
+    private const val PREFS = "news"
+    private var dir: File? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    /** Link → when it was saved, for every story on the phone. */
+    val saved = mutableStateMapOf<String, Long>()
+    /** When [NewsPrefetcher] last ran in this process (it runs at most every half hour). */
+    internal var lastRun = 0L
+
+    fun enabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("prefetch", true)
+    fun setEnabled(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("prefetch", on).apply()
+
+    /** Off by default (the user's choice): saving also runs on mobile data and tethering. */
+    fun wifiOnly(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("wifi_only", false)
+    fun setWifiOnly(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("wifi_only", on).apply()
+
+    /** Saving may run now: switched on, online, and on Wi-Fi if [wifiOnly]. */
+    fun mayRun(context: Context): Boolean {
+        if (!enabled(context)) return false
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        return !wifiOnly(context) || unmetered(caps)
+    }
+
+    fun init(context: Context) {
+        if (dir != null) return
+        val d = File(context.filesDir, "news").also { dir = it }
+        scope.launch {
+            File(d, "stories").mkdirs()
+            loadFeeds(File(d, "feeds.json"))
+            val found = HashMap<String, Long>()
+            val cutoff = System.currentTimeMillis() - KEEP_MS
+            File(d, "stories").listFiles().orEmpty().forEach { f ->
+                val o = runCatching { JSONObject(f.readText()) }.getOrNull()
+                val time = o?.optLong("saved") ?: 0
+                if (o == null || time < cutoff) f.delete() else found[o.getString("link")] = time
+            }
+            withContext(Dispatchers.Main) { saved.putAll(found) }
+        }
+    }
+
+    private fun storyFile(link: String): File? = dir?.let { File(it, "stories/" + sha1(link) + ".json") }
+
+    /** The saved text of [link], if it was saved in the last week. */
+    suspend fun story(link: String): Doc? = withContext(Dispatchers.IO) {
+        val f = storyFile(link)?.takeIf { it.exists() } ?: return@withContext null
+        runCatching {
+            val o = JSONObject(f.readText())
+            if (o.getLong("saved") < System.currentTimeMillis() - KEEP_MS) null
+            else Library.fromJson(o.getJSONObject("doc")).copy(saved = false)
+        }.getOrNull()
+    }
+
+    fun put(link: String, doc: Doc) {
+        val now = System.currentTimeMillis()
+        saved[link] = now
+        val f = storyFile(link) ?: return
+        val json = JSONObject().put("link", link).put("saved", now).put("doc", Library.toJson(doc.copy(saved = false)))
+        scope.launch { japreader.writeSafely(f, json.toString()) }
+    }
+
+    /** Called after a feed loads: keeps every feed's list (not All, which is made from them). */
+    fun saveFeed(feed: News.Feed, items: List<News.Item>) {
+        if (feed.url == null) return
+        val d = dir ?: return
+        scope.launch {
+            val o = JSONObject()
+            for (f in News.feeds) {
+                val list = News.cache[f] ?: continue
+                o.put(f.url, JSONArray().apply {
+                    for (item in list) put(JSONObject().put("title", item.title).put("link", item.link)
+                        .put("published", item.published?.toString() ?: JSONObject.NULL))
+                })
+            }
+            japreader.writeSafely(File(d, "feeds.json"), o.toString())
+        }
+    }
+
+    private fun loadFeeds(file: File) {
+        val o = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return
+        val cutoff = System.currentTimeMillis() - KEEP_MS
+        for (f in News.feeds) {
+            val a = o.optJSONArray(f.url) ?: continue
+            val items = List(a.length()) { i ->
+                val it = a.getJSONObject(i)
+                News.Item(it.getString("title"), it.getString("link"),
+                    it.optString("published").takeIf { s -> !it.isNull("published") && s.isNotEmpty() }
+                        ?.let { s -> runCatching { ZonedDateTime.parse(s) }.getOrNull() })
+            }.filter { (it.published?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE) > cutoff }
+            // A list fetched while this was loading is newer: keep it.
+            News.cache.putIfAbsent(f, items)
+        }
+        News.cache.putIfAbsent(News.all, News.merged())
+    }
+
+    private fun sha1(s: String) = java.security.MessageDigest.getInstance("SHA-1")
+        .digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /**
+     * Wi-Fi (or another connection not charged by the megabyte). Some phones (seen on
+     * Android 11) never mark Wi-Fi "not metered", so Wi-Fi itself counts.
+     */
+    private fun unmetered(caps: NetworkCapabilities) =
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+}
+
+private sealed interface Outcome {
+    data object Done : Outcome
+    data object NeedsYou : Outcome
+}
+
+/**
+ * When the app opens (if [NewsStore.mayRun]): loads every NHK feed, then
+ * reads the stories not saved yet, one at a time, in a hidden page the way [LoadScreen]
+ * does, and keeps them with [NewsStore]. Stops if NHK ONE asks for a step only you can
+ * do (signing in, choosing a profile): the stories then wait until you open them.
+ */
+@Composable
+internal fun NewsPrefetcher() {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var current by remember { mutableStateOf<Pair<String, CompletableDeferred<Outcome>>?>(null) }
+    LaunchedEffect(Unit) {
+        val now = System.currentTimeMillis()
+        if (now - NewsStore.lastRun < 30 * 60_000) return@LaunchedEffect
+        if (!NewsStore.mayRun(context)) return@LaunchedEffect
+        NewsStore.lastRun = now
+        val items = runCatching { News.fetch(News.all) }.getOrNull() ?: return@LaunchedEffect
+        delay(3_000) // let the first screen settle
+        for (item in items.filter { it.link !in NewsStore.saved }.take(MAX_STORIES)) {
+            if (!NewsStore.mayRun(context)) break
+            val done = CompletableDeferred<Outcome>()
+            current = item.link to done
+            val outcome = withTimeoutOrNull(40_000) { done.await() }
+            current = null
+            if (outcome == Outcome.NeedsYou) break
+            delay(1_000) // gently: one story a second at most
+        }
+    }
+    current?.let { (link, done) ->
+        key(link) {
+            ArticleLoader(
+                link,
+                onLoaded = { doc ->
+                    NewsStore.put(link, doc)
+                    News.pictureFound(link, doc.picture.orEmpty())
+                    // The list's thumbnail too, so News looks the same without a connection.
+                    // and the story's own photo (same size ArticleHeader asks for).
+                    doc.picture?.let {
+                        scope.launch {
+                            japreader.ui.Images.load(context, News.thumbnail(it), 400)
+                            japreader.ui.Images.load(context, it, 1080)
+                        }
+                    }
+                    done.complete(Outcome.Done)
+                },
+                onFailed = { done.complete(Outcome.Done) },
+                onNeedsYou = { done.complete(Outcome.NeedsYou) },
+            )
+        }
+    }
+}
+
+private const val MAX_STORIES = 120
