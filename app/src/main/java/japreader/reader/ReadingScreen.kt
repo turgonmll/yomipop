@@ -325,7 +325,12 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                             },
                             mincho = mincho,
                             lineGap = lineGap,
-                            modifier = Modifier.padding(horizontal = 20.dp).padding(top = if (i == 0) 12.dp else 0.dp, bottom = if (isTitle) 16.dp else 14.dp),
+                            // Paragraph gap in step with the text size (as TangoRisto did), so
+                            // paragraphs stay apart at large sizes too.
+                            modifier = Modifier.padding(horizontal = 20.dp).padding(
+                                top = if (i == 0) 12.dp else 0.dp,
+                                bottom = with(density) { (fontSize.sp * if (isTitle) 0.9f else 0.8f).toDp() },
+                            ),
                         )
                         if (isTitle) androidx.compose.material3.HorizontalDivider(
                             Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
