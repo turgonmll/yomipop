@@ -46,13 +46,21 @@ private const val NO_END = "(（「『【〔〈《｛["
 private fun units(words: List<Word>): List<Chunk> {
     val out = ArrayList<Pair<Int, MutableList<Ruby>>>()
     var glueNext = false
+    var prev: Word? = null
     for (w in words) {
-        val gluePrev = out.isNotEmpty() && (glueNext || w.text.all { it in NO_START })
+        // Numbers and Latin words stay whole: the splitter can cut 20 into 2 | 0.
+        val sameRun = prev != null && latinOrDigit(prev.text.last()) && w.text.isNotEmpty() && latinOrDigit(w.text.first())
+        val gluePrev = out.isNotEmpty() && (glueNext || sameRun || w.text.all { it in NO_START })
+        prev = w.takeIf { it.text.isNotEmpty() } ?: prev
         if (gluePrev) out.last().second += w.pieces else out += w.start to w.pieces.toMutableList()
         glueNext = w.text.isNotEmpty() && w.text.all { it in NO_END }
     }
     return out.map { Chunk(it.first, it.second) }
 }
+
+/** ASCII or full-width letters and digits, and the decimal point inside numbers. */
+private fun latinOrDigit(c: Char) = c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z' || c in '０'..'９' ||
+    c in 'Ａ'..'Ｚ' || c in 'ａ'..'ｚ' || c == '.' || c == '．' || c == ','
 
 /**
  * One paragraph with readings over the kanji. Lines break only between words.
@@ -81,8 +89,12 @@ fun FuriganaParagraph(
         // With the Japanese locale from the theme, Serif picks the phone's Japanese Mincho (Noto Serif CJK).
         fontFamily = if (mincho) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
     )
+    // Half the text's real size. Not fontSize * 0.5: Android 14+ scales large text less
+    // than small text when the phone's text size is raised, which made readings wider
+    // than half and spread the words they sit on (seen at 1.5× text size).
+    val rubySize = with(LocalDensity.current) { (fontSize.toPx() * RUBY_SIZE).toSp() }
     val ruby = base.copy(
-        fontSize = fontSize * RUBY_SIZE, lineHeight = 1.15.em, lineHeightStyle = tight,
+        fontSize = rubySize, lineHeight = 1.15.em, lineHeightStyle = tight,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
     )
     val mark = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
