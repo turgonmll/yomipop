@@ -34,9 +34,12 @@
             android:windowSoftInputMode="adjustResize"
             android:exported="false" />
 
-        <!-- The only launcher icon: YomiPop (library, news, search, saved words; ☰ for the rest). -->
+        <!-- The only launcher icon: YomiPop (library, news, search, saved words; ☰ for the rest).
+             singleTask: one main screen; shares and launches go to it (onNewIntent) instead of
+             stacking copies, which hid later shares behind an older copy. -->
         <activity
             android:name="japreader.reader.ReaderActivity"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale"
             android:label="@string/reader_name"
             android:icon="@mipmap/ic_reader"
