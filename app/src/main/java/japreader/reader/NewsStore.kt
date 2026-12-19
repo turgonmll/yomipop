@@ -70,7 +70,8 @@ object NewsStore {
             File(d, "stories").listFiles().orEmpty().forEach { f ->
                 val o = runCatching { JSONObject(f.readText()) }.getOrNull()
                 val time = o?.optLong("saved") ?: 0
-                if (o == null || time < cutoff) f.delete() else found[o.getString("link")] = time
+                val cut = o != null && runCatching { isCut(Library.fromJson(o.getJSONObject("doc"))) }.getOrDefault(true)
+                if (o == null || time < cutoff || cut) f.delete() else found[o.getString("link")] = time
             }
             withContext(Dispatchers.Main) { saved.putAll(found) }
         }
@@ -85,10 +86,18 @@ object NewsStore {
             val o = JSONObject(f.readText())
             if (o.getLong("saved") < System.currentTimeMillis() - KEEP_MS) null
             else Library.fromJson(o.getJSONObject("doc")).copy(saved = false)
-        }.getOrNull()
+        }.getOrNull()?.takeIf { !isCut(it) }
+            ?: null.also { f.delete(); withContext(Dispatchers.Main) { saved.remove(link) } }
     }
 
+    /**
+     * Only the start of the story, ending in "…": what NHK shows when you are not signed
+     * in to NHK ONE. Such copies are not kept, so the story loads in full once you sign in.
+     */
+    fun isCut(doc: Doc): Boolean = doc.paragraphs.lastOrNull().orEmpty().trimEnd().let { it.endsWith("…") || it.endsWith("...") }
+
     fun put(link: String, doc: Doc) {
+        if (isCut(doc)) return
         val now = System.currentTimeMillis()
         saved[link] = now
         val f = storyFile(link) ?: return
@@ -181,6 +190,9 @@ internal fun NewsPrefetcher() {
             ArticleLoader(
                 link,
                 onLoaded = { doc ->
+                    // Only the start of the story: not signed in to NHK ONE, so the rest
+                    // would be cut too. Stop; they load in full after you sign in.
+                    if (NewsStore.isCut(doc)) { done.complete(Outcome.NeedsYou); return@ArticleLoader }
                     NewsStore.put(link, doc)
                     News.pictureFound(link, doc.picture.orEmpty())
                     // The list's thumbnail too, so News looks the same without a connection.

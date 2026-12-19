@@ -389,8 +389,7 @@ private fun ArticleHeader(doc: Doc) {
  */
 @Composable
 private fun PartialStoryHint(doc: Doc, url: String, onOpenPage: (String) -> Unit) {
-    val last = doc.paragraphs.lastOrNull().orEmpty().trimEnd()
-    val cut = last.endsWith("…") || last.endsWith("...")
+    val cut = NewsStore.isCut(doc)
     val nhk = Uri.parse(url).host.orEmpty().let { it.endsWith("nhk.or.jp") || it.endsWith("web.nhk") }
     Column(Modifier.padding(top = 8.dp)) {
         Text(
