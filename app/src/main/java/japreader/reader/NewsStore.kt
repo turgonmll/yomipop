@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -158,7 +159,7 @@ private sealed interface Outcome {
 }
 
 /**
- * When the app opens (if [NewsStore.mayRun]): loads every NHK feed, then
+ * While the app is on screen (if [NewsStore.mayRun]; see the loop below): loads every NHK feed, then
  * reads the stories not saved yet, one at a time, in a hidden page the way [LoadScreen]
  * does, and keeps them with [NewsStore]. Stops if NHK ONE asks for a step only you can
  * do (signing in, choosing a profile): the stories then wait until you open them.
@@ -168,21 +169,29 @@ internal fun NewsPrefetcher() {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var current by remember { mutableStateOf<Pair<String, CompletableDeferred<Outcome>>?>(null) }
-    LaunchedEffect(Unit) {
-        val now = System.currentTimeMillis()
-        if (now - NewsStore.lastRun < 30 * 60_000) return@LaunchedEffect
-        if (!NewsStore.mayRun(context)) return@LaunchedEffect
-        NewsStore.lastRun = now
-        val items = runCatching { News.fetch(News.all) }.getOrNull() ?: return@LaunchedEffect
-        delay(3_000) // let the first screen settle
-        for (item in items.filter { it.link !in NewsStore.saved }.take(MAX_STORIES)) {
-            if (!NewsStore.mayRun(context)) break
-            val done = CompletableDeferred<Outcome>()
-            current = item.link to done
-            val outcome = withTimeoutOrNull(40_000) { done.await() }
-            current = null
-            if (outcome == Outcome.NeedsYou) break
-            delay(1_000) // gently: one story a second at most
+    // While the app is on screen: a run when it opens, then a check every minute, so a
+    // connection that comes later (opened offline) still gets the news saved; at most one
+    // run every half hour.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            delay(3_000) // let the first screen settle
+            while (true) {
+                if (System.currentTimeMillis() - NewsStore.lastRun >= 30 * 60_000 && NewsStore.mayRun(context)) {
+                    NewsStore.lastRun = System.currentTimeMillis()
+                    val items = runCatching { News.fetch(News.all) }.getOrNull()
+                    if (items == null) NewsStore.lastRun = 0 // try again at the next check
+                    for (item in items.orEmpty().filter { it.link !in NewsStore.saved }.take(MAX_STORIES)) {
+                        if (!NewsStore.mayRun(context)) break
+                        val done = CompletableDeferred<Outcome>()
+                        current = item.link to done
+                        val outcome = try { withTimeoutOrNull(40_000) { done.await() } } finally { current = null }
+                        if (outcome == Outcome.NeedsYou) break
+                        delay(1_000) // gently: one story a second at most
+                    }
+                }
+                delay(60_000)
+            }
         }
     }
     current?.let { (link, done) ->
