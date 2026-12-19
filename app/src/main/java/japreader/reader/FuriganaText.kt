@@ -28,6 +28,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.TextUnit
@@ -70,14 +71,18 @@ fun FuriganaParagraph(
     lineGap: Float = 0.15f,
 ) {
     val units = remember(words) { units(words) }
+    // Line height without the extra padding above and below the letters (Trim.Both), so
+    // the reading sits right on its kanji, as in Kata and printed books; the space
+    // between lines comes only from [lineGap].
+    val tight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
     val base = MaterialTheme.typography.bodyLarge.copy(
-        fontSize = fontSize, lineHeight = 1.3.em,
+        fontSize = fontSize, lineHeight = 1.3.em, lineHeightStyle = tight,
         // With the Japanese locale from the theme, Serif picks the phone's Japanese Mincho (Noto Serif CJK).
         fontFamily = if (mincho) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
     )
     val ruby = base.copy(
-        fontSize = fontSize * 0.5, lineHeight = 1.15.em,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = fontSize * 0.5, lineHeight = 1.15.em, lineHeightStyle = tight,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
     )
     val mark = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
     val gap = with(LocalDensity.current) { (fontSize * lineGap).toDp() }
