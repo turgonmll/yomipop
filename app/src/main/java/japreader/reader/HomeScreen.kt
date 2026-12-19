@@ -312,7 +312,10 @@ private fun NewsList(feedIndex: Int, onFeed: (Int) -> Unit, refreshRequests: Int
     var error by remember(feed) { mutableStateOf<String?>(null) }
     fun refresh() = scope.launch {
         loading = true; error = null
-        try { items = News.fetch(feed) } catch (e: Exception) { error = e.message ?: e.toString() }
+        try { items = News.fetch(feed) } catch (e: Exception) {
+            error = if (japreader.isOffline(e)) japreader.OFFLINE_MESSAGE + " Connect and tap ↻ to load the news."
+            else "Couldn't load the news: " + (e.message ?: e.toString())
+        }
         loading = false
     }
     LaunchedEffect(feed) { if (items == null) refresh() }
@@ -347,7 +350,7 @@ private fun NewsList(feedIndex: Int, onFeed: (Int) -> Unit, refreshRequests: Int
         val list = items
         when {
             loading && list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            error != null && list == null -> Hint("Couldn't load the news: $error")
+            error != null && list == null -> Hint(error!!)
             list != null -> LazyColumn(contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)) {
                 itemsIndexed(list, key = { _, it -> it.link }) { i, item ->
                     if (i > 0) ListDivider()

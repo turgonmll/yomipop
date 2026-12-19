@@ -10,3 +10,13 @@ fun openHttp(url: String, readTimeoutMs: Int = 20_000): HttpURLConnection =
         connectTimeout = 15_000
         readTimeout = readTimeoutMs
     }
+
+/** No connection: say so plainly instead of the system's wording ("Unable to resolve host …"). */
+fun isOffline(e: Throwable): Boolean =
+    e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.NoRouteToHostException
+
+const val OFFLINE_MESSAGE = "No internet connection."
+
+/** WebView's error codes for the same thing. */
+fun isOfflineWebError(code: Int) = code == android.webkit.WebViewClient.ERROR_HOST_LOOKUP ||
+    code == android.webkit.WebViewClient.ERROR_CONNECT || code == android.webkit.WebViewClient.ERROR_TIMEOUT

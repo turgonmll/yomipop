@@ -48,7 +48,9 @@ fun ArticleLoader(url: String, onLoaded: (Doc) -> Unit, onFailed: (String) -> Un
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) { pageFinished = true }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) loadError = error.description?.toString() ?: "Could not open the page"
+                    if (request.isForMainFrame) loadError =
+                        if (japreader.isOfflineWebError(error.errorCode)) japreader.OFFLINE_MESSAGE + " Stories saved for offline still open."
+                        else error.description?.toString() ?: "Could not open the page"
                 }
             }
             loadUrl(url)
