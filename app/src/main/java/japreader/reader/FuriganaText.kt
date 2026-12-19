@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -81,11 +82,12 @@ fun FuriganaParagraph(
         fontFamily = if (mincho) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
     )
     val ruby = base.copy(
-        fontSize = fontSize * 0.5, lineHeight = 1.15.em, lineHeightStyle = tight,
+        fontSize = fontSize * RUBY_SIZE, lineHeight = 1.15.em, lineHeightStyle = tight,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
     )
     val mark = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
     val gap = with(LocalDensity.current) { (fontSize * lineGap).toDp() }
+    val sizePx = with(LocalDensity.current) { fontSize.toPx() }
     FlowRow(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
         for (u in units) key(u.start) {
             Row {
@@ -93,7 +95,7 @@ fun FuriganaParagraph(
                 for (p in u.pieces) {
                     val pStart = offset
                     offset += p.text.length
-                    Piece(p, pStart, base, ruby, showFurigana, highlight, mark, onTap)
+                    Piece(p, pStart, base, ruby, sizePx, showFurigana, highlight, mark, onTap)
                 }
             }
         }
@@ -106,6 +108,8 @@ private fun Piece(
     start: Int,
     base: TextStyle,
     ruby: TextStyle,
+    /** The text size in pixels: row heights and baselines are set from it, not from the font. */
+    sizePx: Float,
     showFurigana: Boolean,
     highlight: IntRange?,
     mark: Color,
@@ -144,35 +148,37 @@ private fun Piece(
                         }
                     },
             )
-            // Not shown: a kana in the text style, whose height and baseline every piece
-            // uses, so digits and Latin letters (2, NHK) sit on the same line as kana.
-            Text("あ", style = base, maxLines = 1, softWrap = false)
         },
     ) { measurables, _ ->
         val loose = Constraints()
         val placeables = measurables.map { it.measure(loose) }
-        val ref = placeables.last()
-        val b = placeables[placeables.size - 2]
-        val r = placeables.takeIf { it.size == 3 }?.first()
+        val b = placeables.last()
+        val r = placeables.takeIf { it.size == 2 }?.first()
         // A reading wider than its kanji is squeezed (down to 70%) to fit over them, as in
         // printed books, so neighbouring readings never collide; only beyond that does it
         // widen the word.
         val scale = if (r == null || r.width <= b.width) 1f else maxOf(MIN_RUBY_SCALE, b.width.toFloat() / r.width)
         val rubyWidth = if (piece.reading == null) 0 else ((r?.width ?: 0) * scale).toInt()
         val width = maxOf(b.width, rubyWidth)
-        val refBase = ref[FirstBaseline]
-        val textBase = b[FirstBaseline]
-        val shift = if (refBase == AlignmentLine.Unspecified || textBase == AlignmentLine.Unspecified) 0 else refBase - textBase
-        val top = r?.height ?: 0
-        val height = top + maxOf(ref.height, shift + b.height)
-        layout(width, height) {
-            r?.placeWithLayer((width - r.width) / 2, 0) { scaleX = scale }
-            b.place((width - b.width) / 2, top + shift)
+        // Fixed rows from the text size, with every piece on the same baselines. The
+        // heights fonts report vary a lot between phones (Xiaomi's are very tall), which
+        // spread the lines and floated the readings away from their kanji.
+        // Compact, like Kata (the user's choice 2026-12-19, tested on two phones).
+        val rubyRow = if (r == null) 0 else (sizePx * RUBY_SIZE * 1.1f).toInt()
+        val textRow = (sizePx * 1.2f).toInt()
+        val rubyBaseline = (rubyRow * 0.85f).toInt()
+        val textBaseline = rubyRow + (sizePx * 0.98f).toInt()
+        fun Placeable.baseline() = this[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: (height * 0.8f).toInt()
+        layout(width, rubyRow + textRow) {
+            r?.placeWithLayer((width - r.width) / 2, rubyBaseline - r.baseline()) { scaleX = scale }
+            b.place((width - b.width) / 2, textBaseline - b.baseline())
         }
     }
 }
 
 private const val MIN_RUBY_SCALE = 0.7f
+/** Readings at half the text size. */
+private const val RUBY_SIZE = 0.5f
 
 private fun highlighted(text: String, start: Int, range: IntRange?, color: Color): AnnotatedString {
     if (range == null || range.last < start || range.first >= start + text.length) return AnnotatedString(text)
