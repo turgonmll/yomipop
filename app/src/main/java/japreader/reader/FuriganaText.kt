@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
@@ -111,8 +113,15 @@ private fun Piece(
     Layout(
         content = {
             if (showFurigana) {
-                // Always present (blank when no reading) so every line has the same height.
-                Text(piece.reading ?: " ", style = ruby, maxLines = 1, softWrap = false)
+                // Always present so every piece has the same height. With no reading, an
+                // invisible kana stands in: a blank space comes from the Latin font, whose
+                // height can differ from the Japanese one (seen with Xiaomi's fonts at 1.5×
+                // text size), which made words without readings sit higher.
+                Text(
+                    piece.reading ?: "あ",
+                    style = if (piece.reading == null) ruby.copy(color = Color.Transparent) else ruby,
+                    maxLines = 1, softWrap = false,
+                )
             }
             Text(
                 highlighted(piece.text, start, highlight, mark),
@@ -130,22 +139,30 @@ private fun Piece(
                         }
                     },
             )
+            // Not shown: a kana in the text style, whose height and baseline every piece
+            // uses, so digits and Latin letters (2, NHK) sit on the same line as kana.
+            Text("あ", style = base, maxLines = 1, softWrap = false)
         },
     ) { measurables, _ ->
         val loose = Constraints()
         val placeables = measurables.map { it.measure(loose) }
-        val b = placeables.last()
-        val r = placeables.takeIf { it.size == 2 }?.first()
+        val ref = placeables.last()
+        val b = placeables[placeables.size - 2]
+        val r = placeables.takeIf { it.size == 3 }?.first()
         // A reading wider than its kanji is squeezed (down to 70%) to fit over them, as in
         // printed books, so neighbouring readings never collide; only beyond that does it
         // widen the word.
         val scale = if (r == null || r.width <= b.width) 1f else maxOf(MIN_RUBY_SCALE, b.width.toFloat() / r.width)
-        val rubyWidth = ((r?.width ?: 0) * scale).toInt()
+        val rubyWidth = if (piece.reading == null) 0 else ((r?.width ?: 0) * scale).toInt()
         val width = maxOf(b.width, rubyWidth)
-        val height = (r?.height ?: 0) + b.height
+        val refBase = ref[FirstBaseline]
+        val textBase = b[FirstBaseline]
+        val shift = if (refBase == AlignmentLine.Unspecified || textBase == AlignmentLine.Unspecified) 0 else refBase - textBase
+        val top = r?.height ?: 0
+        val height = top + maxOf(ref.height, shift + b.height)
         layout(width, height) {
             r?.placeWithLayer((width - r.width) / 2, 0) { scaleX = scale }
-            b.place((width - b.width) / 2, r?.height ?: 0)
+            b.place((width - b.width) / 2, top + shift)
         }
     }
 }
