@@ -32,7 +32,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
@@ -79,9 +78,14 @@ class SettingsActivity : ComponentActivity() {
                         var tab by rememberSaveable { mutableIntStateOf(intent.getIntExtra(EXTRA_TAB, TAB_DICTIONARIES)) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                            TabRow(selectedTabIndex = tab, modifier = Modifier.weight(1f)) {
+                            // Tabs as wide as their words (scrolling if the text size makes them
+                            // too wide), so a label never breaks over two lines ("Dictionarie / s").
+                            androidx.compose.material3.ScrollableTabRow(
+                                selectedTabIndex = tab, modifier = Modifier.weight(1f), edgePadding = 0.dp,
+                            ) {
                                 listOf("Dictionaries", "Settings", "Help").forEachIndexed { i, title ->
-                                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
+                                    Tab(selected = tab == i, onClick = { tab = i },
+                                        text = { Text(title, maxLines = 1, softWrap = false) })
                                 }
                             }
                         }
