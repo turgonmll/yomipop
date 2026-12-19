@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -42,13 +43,19 @@ class YomitanImporter(private val sink: DictionarySink) {
             try {
                 banks.forEachIndexed { i, entry ->
                     val name = entry.name.substringAfterLast('/')
-                    val array = parse(zip.read(entry), name).jsonArray
-                    when (bankKind(name)) {
-                        "term_bank" -> sink.addTerms(dictId, array.map { parseTerm(it, name) })
-                        "term_meta_bank" -> sink.addTermMeta(dictId, array.map { parseTermMeta(it, name) })
-                        "tag_bank" -> sink.addTags(dictId, array.map { parseTag(it, name) })
-                        "kanji_bank" -> sink.addKanji(dictId, array.map { parseKanji(it, name) })
-                        else -> Unit // kanji_meta_bank: not used
+                    // Entry by entry, saved in batches: a bank can be tens of MB (JPDB's
+                    // frequency list is one 31 MB file), too big to hold as a whole on a
+                    // phone with a 256 MB app memory limit.
+                    zip.getInputStream(entry).use { input ->
+                        forEachBatch(input, name) { batch ->
+                            when (bankKind(name)) {
+                                "term_bank" -> sink.addTerms(dictId, batch.map { parseTerm(it, name) })
+                                "term_meta_bank" -> sink.addTermMeta(dictId, batch.map { parseTermMeta(it, name) })
+                                "tag_bank" -> sink.addTags(dictId, batch.map { parseTag(it, name) })
+                                "kanji_bank" -> sink.addKanji(dictId, batch.map { parseKanji(it, name) })
+                                else -> Unit // kanji_meta_bank: not used
+                            }
+                        }
                     }
                     onProgress(i + 1, banks.size)
                 }
@@ -142,9 +149,33 @@ class YomitanImporter(private val sink: DictionarySink) {
         throw DictionaryImportException("$file is not valid JSON: ${e.message}", e)
     }
 
+    /** Reads the JSON array in [input] one element at a time, handing on [BATCH] at once. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    private fun forEachBatch(input: java.io.InputStream, file: String, block: (List<JsonElement>) -> Unit) {
+        val elements = try {
+            Json.decodeToSequence(input, JsonElement.serializer(), kotlinx.serialization.json.DecodeSequenceMode.ARRAY_WRAPPED)
+        } catch (e: Exception) {
+            throw DictionaryImportException("$file is not valid JSON: ${e.message}", e)
+        }
+        val batch = ArrayList<JsonElement>(BATCH)
+        val iterator = elements.iterator()
+        while (true) {
+            val next = try {
+                if (!iterator.hasNext()) break
+                iterator.next()
+            } catch (e: kotlinx.serialization.SerializationException) {
+                throw DictionaryImportException("$file is not valid JSON: ${e.message}", e)
+            }
+            batch += next
+            if (batch.size == BATCH) { block(batch.toList()); batch.clear() }
+        }
+        if (batch.isNotEmpty()) block(batch.toList())
+    }
+
     private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.content
 
     private companion object {
+        const val BATCH = 2000
         val BANK_FILE = Regex("""(term_bank|term_meta_bank|tag_bank|kanji_bank|kanji_meta_bank)_\d+\.json""")
         fun bankKind(name: String) = name.substringAfterLast('/').substringBeforeLast('_')
         fun bankNumber(name: String) = name.substringAfterLast('_').removeSuffix(".json").toIntOrNull() ?: 0
