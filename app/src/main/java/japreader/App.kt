@@ -128,6 +128,18 @@ object Engine {
         _dictionaries.value = store.dictionaries()
     }
 
+    /**
+     * Names of the imports waiting or running, in order. While it is not empty,
+     * [japreader.lookup.DictionaryImportService] keeps the app alive in the background
+     * and shows progress in a notification.
+     */
+    private val _queue = MutableStateFlow<List<String>>(emptyList())
+    val queue: StateFlow<List<String>> = _queue
+
+    /** What happened to each import since the queue was last empty ("Added Jitendex."). */
+    private val _results = MutableStateFlow<List<String>>(emptyList())
+    val results: StateFlow<List<String>> = _results
+
     /** Import a Yomitan .zip the user picked. */
     fun importFromUri(uri: Uri, name: String) = runImport(name) { file ->
         app.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
@@ -160,27 +172,40 @@ object Engine {
         }
     }
 
-    private fun runImport(name: String, fetch: (File) -> Unit) = scope.launch {
-        importLock.withLock {
-            val file = File(app.cacheDir, "import.zip")
-            try {
-                _importState.value = ImportState.Running(name, "Preparing", null)
-                fetch(file)
-                val id = YomitanImporter(store).import(file) { done, total ->
-                    _importState.value = ImportState.Running(name, "Importing $done / $total files", done.toFloat() / total)
+    /** Queues an import; imports run one at a time, in the order they were asked for. */
+    private fun runImport(name: String, fetch: (File) -> Unit) {
+        synchronized(_queue) {
+            if (name in _queue.value) return
+            if (_queue.value.isEmpty()) _results.value = emptyList()
+            _queue.value = _queue.value + name
+        }
+        japreader.lookup.DictionaryImportService.start(app)
+        scope.launch {
+            importLock.withLock {
+                val file = File(app.cacheDir, "import.zip")
+                try {
+                    _importState.value = ImportState.Running(name, "Preparing", null)
+                    fetch(file)
+                    val id = YomitanImporter(store).import(file) { done, total ->
+                        _importState.value = ImportState.Running(name, "Importing $done / $total files", done.toFloat() / total)
+                    }
+                    val title = store.dictionaries().firstOrNull { it.id == id }?.title ?: name
+                    _importState.value = ImportState.Done(title)
+                    _results.value = _results.value + "Added $title."
+                } catch (e: Exception) {
+                    val message = e.message ?: e.toString()
+                    _importState.value = ImportState.Failed(message)
+                    _results.value = _results.value + "$name failed: $message"
+                } finally {
+                    file.delete()
+                    _dictionaries.value = store.dictionaries()
+                    synchronized(_queue) { _queue.value = _queue.value - name }
                 }
-                val title = store.dictionaries().firstOrNull { it.id == id }?.title ?: name
-                _importState.value = ImportState.Done(title)
-            } catch (e: Exception) {
-                _importState.value = ImportState.Failed(e.message ?: e.toString())
-            } finally {
-                file.delete()
-                _dictionaries.value = store.dictionaries()
             }
         }
     }
 
     fun clearImportState() {
-        if (_importState.value !is ImportState.Running) _importState.value = ImportState.Idle
+        if (_queue.value.isEmpty()) { _importState.value = ImportState.Idle; _results.value = emptyList() }
     }
 }

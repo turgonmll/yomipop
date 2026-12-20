@@ -102,8 +102,11 @@ internal val SECTIONS = listOf(
 @Composable
 internal fun HomeScreen(
     section: androidx.compose.runtime.MutableState<Int>, open: (Doc) -> Unit, openUrl: (String) -> Unit, paste: () -> Unit,
+    browse: () -> Unit, review: () -> Unit,
 ) {
     var tab by section
+    // Library's shelves: 0 Books, 1 Web (saved pages), 2 Texts (pasted text, .txt files).
+    var shelf by rememberSaveable { mutableStateOf(0) }
     var addMenu by remember { mutableStateOf(false) }
     var urlDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -166,12 +169,29 @@ internal fun HomeScreen(
                 Column(Modifier.statusBarsPadding()) {
                     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Filled.Menu, "Menu") }
-                        Spacer(Modifier.weight(1f))
+                        // Books · Web · News as tabs next to ☰ (the user's wish 2026-12-20).
+                        if (tab == 0 || tab == 1) LazyRow(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            val tabs = SHELVES.mapIndexed { i, name -> name to (tab == 0 && shelf == i) } + ("News" to (tab == 1))
+                            itemsIndexed(tabs) { i, (name, chosen) ->
+                                Text(
+                                    name,
+                                    fontSize = 17.sp,
+                                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                                    textDecoration = if (chosen) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+                                    color = if (chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier.clickable {
+                                        if (i == SHELVES.size) tab = 1 else { tab = 0; shelf = i }
+                                    }.padding(horizontal = 10.dp, vertical = 12.dp),
+                                )
+                            }
+                        } else Spacer(Modifier.weight(1f))
                         when (tab) {
                             0 -> Box {
                                 IconButton(onClick = { addMenu = true }) { Icon(Icons.Filled.Add, "Add a text") }
                                 DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
                                     DropdownMenuItem(text = { Text("Paste text") }, onClick = { addMenu = false; paste() })
+                                    DropdownMenuItem(text = { Text("Browse the web") }, onClick = { addMenu = false; browse() })
                                     DropdownMenuItem(text = { Text("Open web page") }, onClick = { addMenu = false; urlDialog = true })
                                     DropdownMenuItem(text = { Text("Open text file (.txt)") }, onClick = {
                                         addMenu = false
@@ -182,6 +202,10 @@ internal fun HomeScreen(
                             1 -> IconButton(onClick = { newsRefresh++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
                             3 -> {
                                 val words by japreader.WordList.words.collectAsState()
+                                val due = japreader.WordList.due(words).size
+                                TextButton(enabled = words.isNotEmpty(), onClick = review) {
+                                    Text(if (due > 0) "Review ($due)" else "Review")
+                                }
                                 IconButton(enabled = words.isNotEmpty(), onClick = {
                                     context.startActivity(japreader.WordList.exportIntent(context))
                                 }) { Icon(Icons.Outlined.Share, "Export for Anki (TSV)") }
@@ -194,10 +218,10 @@ internal fun HomeScreen(
         ) { padding ->
             Column(Modifier.padding(padding)) {
                 val dictionaries by Engine.dictionaries.collectAsState()
-                PageTitle(SECTIONS[tab].title, subtitle(tab, feedIndex))
+                PageTitle(if (tab == 0) SHELVES[shelf] else SECTIONS[tab].title, subtitle(tab, feedIndex, shelf))
                 if (dictionaries.isEmpty()) NoDictionaryBanner { openSettings(context, SettingsActivity.TAB_DICTIONARIES) }
                 when (tab) {
-                    0 -> LibraryList(open)
+                    0 -> LibraryList(open, shelf, browse)
                     1 -> NewsList(feedIndex, { feedIndex = it }, newsRefresh, openUrl)
                     2 -> SearchScreen()
                     else -> WordsScreen()
@@ -209,10 +233,18 @@ internal fun HomeScreen(
 }
 
 @Composable
-private fun subtitle(tab: Int, feedIndex: Int): String = when (tab) {
-    0 -> Library.docs.collectAsState().value.size.let { if (it == 0) "your saved texts" else "$it saved · newest first" }
+private fun subtitle(tab: Int, feedIndex: Int, shelf: Int): String = when (tab) {
+    0 -> Library.docs.collectAsState().value.let { docs ->
+        val n = docs.count { shelfOf(it) == shelf }
+        when (shelf) {
+            0 -> if (n == 0) "your books and easy reads" else "$n ${if (n == 1) "book" else "books"} · easy reads below"
+            1 -> if (n == 0) "web pages and articles you save" else "$n saved · newest first"
+            else -> if (n == 0) "pasted text and .txt files" else "$n ${if (n == 1) "text" else "texts"} · newest first"
+        }
+    }
+    // NewsStore keeps stories offline for a week; they are not in the library.
     1 -> "NHK · ${News.tabs[feedIndex].name} · newest first" +
-        NewsStore.saved.size.let { if (it > 0) " · $it saved" else "" }
+        NewsStore.saved.size.let { if (it > 0) " · $it kept offline for a week" else "" }
     2 -> "dictionary search"
     else -> japreader.WordList.words.collectAsState().value.size.let { if (it == 0) "saved with ★" else "$it saved with ★" }
 }
@@ -256,39 +288,124 @@ private fun ListDivider() = HorizontalDivider(
     color = MaterialTheme.colorScheme.outlineVariant,
 )
 
+internal val SHELVES = listOf("Books", "Web", "Texts")
+
+/**
+ * Which shelf a library text is on: 0 Books (Aozora stories, bundled or downloaded),
+ * 1 Web (pages and articles you saved), 2 Texts (pasted text, .txt files, shared text).
+ */
+internal fun shelfOf(doc: Doc) = when {
+    doc.url == null -> 2
+    doc.book -> 0
+    else -> 1
+}
+
+/** The library: one shelf ([SHELVES]); Books also lists the easy stories that come with the app. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryList(open: (Doc) -> Unit) {
+private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val docs by Library.docs.collectAsState()
+    val dictionaries by Engine.dictionaries.collectAsState()
+    remember { Difficulty.load(context) }
+    val scores by Difficulty.scores.collectAsState()
     var confirmDelete by remember { mutableStateOf<Doc?>(null) }
-    if (docs.isEmpty()) {
-        Hint("Nothing saved yet.\n\nTap + to paste text, open a web page or a .txt file (Aozora Bunko works), " +
-            "pick an article in News, or share a link or text from another app to YomiPop.\n\n" +
-            "While reading: tap a word to look it up (tap again inside it for a part of it), " +
-            "ふりがな chooses which words get readings, ⋮ colours words by how rare they are, " +
-            "‹ › to step through words, ★ to save a word.")
-        return
+    val books = docs.filter { shelfOf(it) == 0 }
+    val list = docs.filter { shelfOf(it) == shelf }
+    val extra = BUNDLED_BOOKS.filter { b -> books.none { it.url == b.url } }
+    // JLPT levels, one text at a time in the background.
+    LaunchedEffect(shelf, list.size) {
+        for (d in list) Difficulty.measure(context, Difficulty.key(d)) { d.paragraphs }
+        if (shelf == 0) for (b in extra) Difficulty.measure(context, b.url) { loadBundled(context, b).paragraphs }
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        itemsIndexed(docs, key = { _, d -> d.id }) { i, doc ->
-            if (i > 0) ListDivider()
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .combinedClickable(onClick = { open(doc) }, onLongClick = { confirmDelete = doc })
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                doc.picture?.let { Thumbnail(News.thumbnail(it)); Spacer(Modifier.width(12.dp)) }
-                Column(Modifier.weight(1f)) {
-                    Text(doc.displayTitle, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    val total = doc.paragraphs.size + if (doc.title.isNotBlank()) 1 else 0
-                    val progress = if (total > 1 && doc.position > 0) " · ${(doc.position * 100 / (total - 1)).coerceAtMost(100)}%" else ""
-                    Text(
-                        listOfNotNull(doc.site, formatDate(doc.created)).joinToString(" · ") + progress,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+    fun level(key: String) = scores[key]?.toString()
+    // Story lengths, for the easy reads list.
+    val bundledChars by androidx.compose.runtime.produceState(emptyMap<String, Int>(), shelf) {
+        if (shelf == 0) value = withContext(Dispatchers.IO) {
+            BUNDLED_BOOKS.associate { b -> b.id to loadBundled(context, b).paragraphs.sumOf { it.length } }
+        }
+    }
+    Column {
+        if (shelf != 0 && list.isEmpty()) {
+            if (shelf == 1) TextButton(onClick = browse, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Browse the web") }
+            Hint(
+                (if (shelf == 1) "Nothing saved yet.\n\nBrowse the web and tap Read on a page, or open an article in News, " +
+                    "then tap Save. News stories are kept offline for a week by themselves; only the ones you save come here."
+                else "No texts yet.\n\nTap + to paste text or open a .txt file, or share text from another app to YomiPop " +
+                    "and tap Save.") +
+                    "\n\nWhile reading: tap a word to look it up (tap again inside it for a part of it), " +
+                    "ふりがな chooses which words get readings, ⋮ colours words by how rare they are, " +
+                    "‹ › to step through words, ★ to save a word.",
+            )
+            return@Column
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (shelf == 1) item(key = "browse") {
+                TextButton(onClick = browse, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Browse the web") }
+            }
+            // The book or text you were reading, unless finished.
+            val current = if (shelf != 1) list.filter { it.lastRead > 0 && percentRead(it) in 1..95 }.maxByOrNull { it.lastRead } else null
+            if (current != null) item(key = "continue") {
+                androidx.compose.material3.Card(
+                    onClick = { open(current) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Continue reading", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(current.displayTitle, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
+                        Text("${percentRead(current)}% read", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { percentRead(current) / 100f },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            drawStopIndicator = {},
+                        )
+                    }
+                }
+            }
+            itemsIndexed(list, key = { _, d -> d.id }) { i, doc ->
+                if (i > 0) ListDivider()
+                DocRow(doc, extra = level(Difficulty.key(doc)), onLongClick = { confirmDelete = doc }, onClick = {
+                    val bundled = BUNDLED_BOOKS.firstOrNull { it.url == doc.url }
+                    if (bundled == null) open(doc) else scope.launch {
+                        // A story that comes with the app: refresh its readings and chapters
+                        // (they improve with app updates), keeping your place.
+                        val fresh = withContext(Dispatchers.IO) { runCatching { loadBundled(context, bundled) }.getOrNull() }
+                        open(if (fresh == null || fresh.paragraphs.size != doc.paragraphs.size) doc
+                            else Library.save(doc.copy(ruby = fresh.ruby, headings = fresh.headings, site = fresh.site)))
+                    }
+                })
+            }
+            if (shelf == 0 && extra.isNotEmpty()) {
+                item(key = "easy") {
+                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = if (books.isEmpty()) 4.dp else 20.dp, bottom = 4.dp)) {
+                        Text("Easy reads", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Short stories from Aozora Bunko (青空文庫), easiest first. More in the browser: " +
+                                "Web → Browse the web → list button → Aozora Bunko; a story's .zip download opens here. " +
+                                "N5–N1: the JLPT level that covers 90% of a story's kanji words; the share of N5–N4 " +
+                                "words tells stories apart best.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                itemsIndexed(extra, key = { _, b -> "aozora:" + b.id }) { i, b ->
+                    if (i > 0) ListDivider()
+                    Column(
+                        Modifier.fillMaxWidth().clickable {
+                            scope.launch {
+                                val doc = withContext(Dispatchers.IO) { loadBundled(context, b) }
+                                open(Library.save(doc))
+                            }
+                        }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Text("${b.title}　${b.author}", fontSize = 16.sp, lineHeight = 23.sp)
+                        Text(listOfNotNull(level(b.url), bundledChars[b.id]?.let { "%,d字".format(it) }, b.about).joinToString(" · "), fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
             }
         }
@@ -301,6 +418,37 @@ private fun LibraryList(open: (Doc) -> Unit) {
             confirmButton = { TextButton(onClick = { Library.delete(doc.id); confirmDelete = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** How far into [doc] you are, 0–100. */
+private fun percentRead(doc: Doc): Int {
+    val total = doc.paragraphs.size + if (doc.title.isNotBlank()) 1 else 0
+    return if (total > 1 && doc.position > 0) (doc.position * 100 / (total - 1)).coerceAtMost(100) else 0
+}
+
+/** One library entry: picture, title, where it is from, when, and how far you have read. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DocRow(doc: Doc, extra: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        doc.picture?.let { Thumbnail(News.thumbnail(it)); Spacer(Modifier.width(12.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(doc.displayTitle, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            val progress = percentRead(doc).takeIf { it > 0 }?.let { "$it% read" }
+            Text(
+                listOfNotNull(doc.site, formatDate(doc.created), "%,d字".format(doc.paragraphs.sumOf { it.length }), progress, extra)
+                    .joinToString(" · "),
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

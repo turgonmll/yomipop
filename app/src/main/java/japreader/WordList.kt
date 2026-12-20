@@ -23,6 +23,9 @@ data class SavedWord(
     val sentence: String,
     val source: String?,
     val added: Long,
+    /** Review: how many times in a row you knew it (0 = new or forgotten), and when it is next due. */
+    val box: Int = 0,
+    val due: Long = 0,
 ) {
     val key get() = "$expression\u0000$reading"
 }
@@ -53,6 +56,7 @@ object WordList {
                 SavedWord(
                     o.getString("expression"), o.getString("reading"), o.getString("meaning"),
                     o.optString("sentence"), o.optString("source").ifEmpty { null }, o.getLong("added"),
+                    o.optInt("box"), o.optLong("due"),
                 )
             }
         } catch (e: Exception) {
@@ -79,6 +83,23 @@ object WordList {
         save()
     }
 
+    /** Words due for review now, longest waiting first. */
+    fun due(words: List<SavedWord>, now: Long = System.currentTimeMillis()) =
+        words.filter { it.due <= now }.sortedWith(compareBy({ it.due }, { it.added }))
+
+    /**
+     * After a review: knew it → it comes back after 1, 3, 7, 14, 30, then 90 days;
+     * didn't → back to the start, due again now (later in this review).
+     */
+    fun reviewed(word: SavedWord, knew: Boolean) {
+        val box = if (knew) (word.box + 1).coerceAtMost(REVIEW_DAYS.size) else 0
+        val due = if (knew) System.currentTimeMillis() + REVIEW_DAYS[box - 1] * 86_400_000L else System.currentTimeMillis()
+        _words.value = _words.value.map { if (it.key == word.key) it.copy(box = box, due = due) else it }
+        save()
+    }
+
+    private val REVIEW_DAYS = intArrayOf(1, 3, 7, 14, 30, 90)
+
     fun delete(word: SavedWord) {
         _words.value = _words.value.filter { it.key != word.key }
         save()
@@ -90,7 +111,8 @@ object WordList {
             val a = JSONArray()
             for (w in snapshot) a.put(
                 JSONObject().put("expression", w.expression).put("reading", w.reading).put("meaning", w.meaning)
-                    .put("sentence", w.sentence).put("source", w.source ?: "").put("added", w.added),
+                    .put("sentence", w.sentence).put("source", w.source ?: "").put("added", w.added)
+                    .put("box", w.box).put("due", w.due),
             )
             writeSafely(file, a.toString())
         }

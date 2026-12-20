@@ -9,20 +9,29 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
   open whenever you copy Japanese text. Longer passages open as a furigana card
   over the app you are in; tap a word for its meaning.
 - **Reader**: NHK news (with photos, an All tab, and stories saved for
-  offline reading for a week), web pages, pasted text, shared links and
+  offline reading for a week), any website (a built-in browser with a Read
+  button and a list of sites to read; searches go to DuckDuckGo), books
+  (15 easy Aozora Bunko stories built in; Aozora .zip downloads open as
+  books, with the author's readings as furigana, chapters, "Continue
+  reading" and a JLPT level per text), pasted text, shared links and
   .txt files (Shift_JIS, EUC-JP and Aozora Bunko markup handled), with furigana
   on all words, only on less common words, only on words you have looked up,
   or off; words can be coloured by how rare they are. Tap a word to look it up
   (tap again inside it for a part: 大統領 → 統領 → 統);
   ‹ › steps through the words of a sentence. Mincho or Gothic font, adjustable
   size and line spacing.
-- **Dictionaries**: standard Yomitan dictionary files. One-tap downloads for
-  Jitendex, JMdict, KANJIDIC (kanji meanings and readings under each result) and
-  the JPDB frequency list, or import any Yomitan .zip. Conjugated words are
+- **Dictionaries**: standard Yomitan dictionary files. "Get standard
+  dictionaries" downloads Jitendex, KANJIDIC (kanji meanings and readings under
+  each result) and the JPDB frequency list in the background, with progress in a
+  notification; or import any Yomitan .zip. Conjugated words are
   found from their dictionary form (食べさせられた → 食べる), and spellings of
   one entry are shown as one result.
-- **Words**: ★ saves a word with the sentence you found it in; export as a
-  tab-separated file that Anki (File → Import) or a spreadsheet can open.
+- **Library tabs**: Books · Web (pages and articles you saved) · Texts (pasted
+  text, .txt files) · News. News stories are kept offline for a week by
+  themselves; only the ones you save go to Web.
+- **Words**: ▶ says a word with the phone's own text-to-speech; ★ saves a word with the sentence you found it in; review them as
+  flashcards (spaced: 1, 3, 7, 14, 30, 90 days), or export a tab-separated
+  file that Anki (File → Import) or a spreadsheet can open.
 
 Licensed GPL-3.0 (see `LICENSE`). Status: works and is in daily use, still a
 work in progress. Tested on Android 11.
@@ -147,13 +156,22 @@ Code and data in this repository:
   focused activity) is the one [KDE Connect](https://invent.kde.org/network/kdeconnect-android)
   (GPL) uses.
 
+JLPT word levels (`app/src/main/assets/jlpt.tsv`, built from
+[open-anki-jlpt-decks](https://github.com/jamsinclair/open-anki-jlpt-decks), MIT,
+which is based on Jonathan Waller's JLPT lists, tanos.co.uk, CC BY).
+
+Stories included in the app (`app/src/main/assets/books`): 15 works from
+[Aozora Bunko](https://www.aozora.gr.jp/) (青空文庫), all out of copyright, as
+Aozora publishes them, with the volunteers' credits (shown at the end of each
+story). Titles and authors are in `Books.kt`.
+
 Dictionaries the app downloads when you ask (not included here):
 
-- [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) and
-  [KANJIDIC](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) by the
+- [KANJIDIC](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) by the
   Electronic Dictionary Research and Development Group, CC BY-SA 4.0, in the
   Yomitan builds from [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
-- [Jitendex](https://jitendex.org), CC BY-SA 4.0.
+- [Jitendex](https://jitendex.org), CC BY-SA 4.0, built from the EDRDG's
+  [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html).
 - The JPDB frequency list from
   [Kuuuube/yomitan-dictionaries](https://github.com/Kuuuube/yomitan-dictionaries).
 

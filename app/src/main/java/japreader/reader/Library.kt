@@ -28,6 +28,14 @@ data class Doc(
     val position: Int = 0,
     /** The page's own picture (its link-preview image), shown above the title. */
     val picture: String? = null,
+    /** A book (a .txt file, an Aozora Bunko story): listed under Books, not Web. */
+    val book: Boolean = false,
+    /** The author's readings (Aozora Bunko's 漢字《かんじ》), by paragraph index: shown instead of guessed ones. */
+    val ruby: Map<Int, List<japreader.core.text.RubySpan>> = emptyMap(),
+    /** Paragraphs that are chapter headings (for ⋮ → Chapters). */
+    val headings: List<Int> = emptyList(),
+    /** When you last opened it (for "Continue reading"); 0 = never. */
+    val lastRead: Long = 0,
 ) {
     /** What the library list shows as the name. */
     val displayTitle: String get() = title.ifBlank { paragraphs.firstOrNull()?.take(40) ?: "" }
@@ -74,10 +82,18 @@ object Library {
         scope.launch { File(dir, "$id.json").delete() }
     }
 
+    /** Remembers that you opened it now, for "Continue reading". */
+    fun markRead(id: Long) {
+        val doc = _docs.value.firstOrNull { it.id == id } ?: return
+        val updated = doc.copy(lastRead = System.currentTimeMillis())
+        _docs.value = _docs.value.map { if (it.id == id) updated else it }
+        scope.launch { write(updated) }
+    }
+
     fun setPosition(id: Long, position: Int) {
         val doc = _docs.value.firstOrNull { it.id == id } ?: return
         if (doc.position == position) return
-        val updated = doc.copy(position = position)
+        val updated = doc.copy(position = position, lastRead = System.currentTimeMillis())
         _docs.value = _docs.value.map { if (it.id == id) updated else it }
         scope.launch { write(updated) }
     }
@@ -90,7 +106,11 @@ object Library {
         .put("id", d.id).put("title", d.title).put("url", d.url ?: JSONObject.NULL)
         .put("site", d.site ?: JSONObject.NULL).put("created", d.created)
         .put("position", d.position).put("paragraphs", JSONArray(d.paragraphs))
-        .put("picture", d.picture ?: JSONObject.NULL).put("saved", d.saved)
+        .put("picture", d.picture ?: JSONObject.NULL).put("saved", d.saved).put("book", d.book)
+        .put("lastRead", d.lastRead).put("headings", JSONArray(d.headings))
+        .put("ruby", JSONObject().apply {
+            for ((p, spans) in d.ruby) put(p.toString(), JSONArray(spans.map { JSONArray(listOf(it.start, it.end, it.reading)) }))
+        })
 
     internal fun fromJson(o: JSONObject): Doc {
         val paras = o.getJSONArray("paragraphs")
@@ -104,6 +124,18 @@ object Library {
             saved = o.optBoolean("saved", true),
             position = o.optInt("position"),
             picture = o.optString("picture").takeIf { !o.isNull("picture") && it.startsWith("http") },
+            book = o.optBoolean("book", false),
+            lastRead = o.optLong("lastRead"),
+            headings = o.optJSONArray("headings")?.let { a -> List(a.length()) { a.getInt(it) } }.orEmpty(),
+            ruby = o.optJSONObject("ruby")?.let { r ->
+                r.keys().asSequence().associate { k ->
+                    val a = r.getJSONArray(k)
+                    k.toInt() to List(a.length()) { i ->
+                        val s = a.getJSONArray(i)
+                        japreader.core.text.RubySpan(s.getInt(0), s.getInt(1), s.getString(2))
+                    }
+                }
+            }.orEmpty(),
         )
     }
 }

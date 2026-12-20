@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -126,6 +127,11 @@ fun TermCard(
                     if (common) Badge("common")
                     result.frequencyRank?.let { Badge("#$it") }
                 }
+            }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            IconButton(onClick = { japreader.Speech.say(context, result.reading.ifEmpty { result.expression }) }) {
+                Icon(androidx.compose.material.icons.Icons.Filled.PlayArrow, contentDescription = "Say it",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
             }
             if (onToggleSave != null) {
                 IconButton(onClick = onToggleSave) {

@@ -43,6 +43,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.compose.icons)
+    testImplementation(libs.junit)
     implementation(libs.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
 }

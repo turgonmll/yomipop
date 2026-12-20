@@ -82,6 +82,7 @@ fun LookupResults(
     emptyHint: String = "No dictionary match",
     context: LookupContext? = null,
 ) {
+    japreader.SpeechProblem()
     val dictionaries by Engine.dictionaries.collectAsState()
     val saved by WordList.words.collectAsState()
     val titles = dictionaries.associate { it.id to it.title }

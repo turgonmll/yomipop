@@ -169,19 +169,8 @@ private fun RecentLookups(onPick: (String) -> Unit) {
 /** One-tap downloads; [titlePrefix] matches the dictionary's own title once installed. */
 private class Download(val name: String, val titlePrefix: String, val about: String, val url: String)
 
+// Small ones first, so "Get standard dictionaries" gives kanji and frequency within a minute.
 private val DOWNLOADS = listOf(
-    Download(
-        "Jitendex", "Jitendex",
-        "Best English dictionary: JMdict plus example sentences and notes. 39 MB download, about 200 MB " +
-            "and 5–6 minutes to import. " +
-            "With it you can turn JMdict off.",
-        "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip",
-    ),
-    Download(
-        "JMdict (English)", "JMdict",
-        "Smaller and plainer. 16 MB download, about 100 MB once imported.",
-        "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip",
-    ),
     Download(
         "Kanji (KANJIDIC)", "KANJIDIC",
         "Meaning, readings, school grade and stroke count for each kanji, shown under each result. 1 MB.",
@@ -192,16 +181,36 @@ private val DOWNLOADS = listOf(
         "Ranks results by how common a word is and shows the rank (#184). 6 MB.",
         "https://raw.githubusercontent.com/Kuuuube/yomitan-dictionaries/main/dictionaries/JPDB_v2.2_Frequency_Kana_2024-10-13.zip",
     ),
+    Download(
+        "Jitendex", "Jitendex",
+        "English meanings with example sentences and notes. 39 MB download, about 200 MB " +
+            "and 5–6 minutes to import.",
+        "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip",
+    ),
 )
 
 @Composable
 private fun DictionariesScreen(dictionaries: List<DictionaryInfo>, displayName: (Uri) -> String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val importState by Engine.importState.collectAsState()
-    val running = importState is ImportState.Running
+    val queue by Engine.queue.collectAsState()
+    val results by Engine.results.collectAsState()
+    val running = queue.isNotEmpty()
     var confirmDelete by remember { mutableStateOf<DictionaryInfo?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) Engine.importFromUri(uri, displayName(uri))
     }
+    // The progress notification needs this on Android 13+; downloads work without it.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    fun get(downloads: List<Download>) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        for (d in downloads) Engine.importFromUrl(d.url, d.name)
+    }
+    fun installed(d: Download) = dictionaries.any { it.title.startsWith(d.titlePrefix) }
+    val missing = DOWNLOADS.filter { !installed(it) && it.name !in queue }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(
@@ -210,32 +219,34 @@ private fun DictionariesScreen(dictionaries: List<DictionaryInfo>, displayName: 
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (missing.isNotEmpty()) {
+            Button(onClick = { get(missing) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Text("Get standard dictionaries")
+            }
+            Text(
+                missing.joinToString(", ") { it.name } + ". Downloads in the background: you can leave this screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Spacer(Modifier.height(12.dp))
         for (d in DOWNLOADS) {
-            val installed = dictionaries.any { it.title.startsWith(d.titlePrefix) }
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(d.name, style = MaterialTheme.typography.titleSmall)
                     Text(d.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(8.dp))
-                if (installed) Text("Installed", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else Button(enabled = !running, onClick = { Engine.importFromUrl(d.url, d.name) }) { Text("Get") }
-            }
-        }
-        // Jitendex contains all of JMdict: with both on, every meaning shows twice.
-        val jmdict = dictionaries.firstOrNull { it.title.startsWith("JMdict") && it.enabled }
-        if (jmdict != null && dictionaries.any { it.title.startsWith("Jitendex") && it.enabled }) {
-            Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Jitendex already includes everything in JMdict, so each meaning shows twice.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { Engine.setEnabled(jmdict.id, false) }) { Text("Turn JMdict off") }
+                val label = when {
+                    installed(d) -> "Installed"
+                    d.name == (importState as? ImportState.Running)?.title -> "Getting…"
+                    d.name in queue -> "Waiting"
+                    else -> null
                 }
+                if (label != null) Text(label, style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Button(onClick = { get(listOf(d)) }) { Text("Get") }
             }
         }
         OutlinedButton(
@@ -244,21 +255,25 @@ private fun DictionariesScreen(dictionaries: List<DictionaryInfo>, displayName: 
             modifier = Modifier.padding(top = 4.dp),
         ) { Text("Import another .zip…") }
 
-        when (val s = importState) {
-            is ImportState.Running -> Card(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        val s = importState
+        if (running && s is ImportState.Running) {
+            Card(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Text("${s.title}: ${s.step}", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
                     if (s.fraction != null) LinearProgressIndicator(progress = { s.fraction }, modifier = Modifier.fillMaxWidth())
                     else LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Keep this screen open until it finishes.", style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 6.dp))
+                    val next = queue.drop(1)
+                    Text(
+                        (if (next.isEmpty()) "" else "Next: ${next.joinToString(", ")}. ") +
+                            "You can leave this screen; progress shows in the notification.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
-            is ImportState.Failed -> StatusCard("Import failed: ${s.message}")
-            is ImportState.Done -> StatusCard("Added ${s.title}.")
-            ImportState.Idle -> Unit
         }
+        if (results.isNotEmpty()) StatusCard(results.joinToString("\n"))
 
         Spacer(Modifier.height(16.dp))
         if (dictionaries.isEmpty() && !running) {
@@ -317,6 +332,20 @@ private fun HelpScreen() {
             "Copy text, pull down the notification shade, tap \"Look up clipboard\". " +
                 "To add the tile: pull down twice, tap the pencil (edit), drag \"Look up clipboard\" into your tiles.",
         )
+        HelpItem(
+            "Reading websites",
+            "Web (top bar) → Browse the web, or + → Browse the web, opens DuckDuckGo; the list button has sites to read " +
+                "(Aozora Bunko, folktales, NHK News Web Easy). On any page, tap Read to read it with furigana; " +
+                "Back returns you to the page. An Aozora story's .zip download opens as a book.",
+        )
+        HelpItem(
+            "Books",
+            "Books (top bar): Aozora stories you downloaded and easy stories that come with the app. " +
+                "Web: pages and articles you saved. Texts: pasted text and .txt files. " +
+                "\"Continue reading\" takes you back to where you stopped; long-press a book to delete it. " +
+                "Aozora stories show the author's own readings as furigana, and ⋮ → Chapters jumps to a chapter. " +
+                "Each text shows a JLPT level and its share of N5–N4 words (from the JLPT word lists).",
+        )
         HelpItem("Auto-popup on copy", "Optional: copied Japanese opens the popup by itself. Set it up in Settings.")
         HelpItem(
             "In the popup",
@@ -327,7 +356,9 @@ private fun HelpScreen() {
         HelpItem(
             "Saving words",
             "Tap ★ on a result to save the word with its sentence. Words (☰ menu) lists them; its share button exports a " +
-                "file Anki can import (File → Import, tab-separated: word, reading, meaning, sentence, source).",
+                "file Anki can import (File → Import, tab-separated: word, reading, meaning, sentence, source). " +
+                "▶ next to a word says it aloud (the phone's text-to-speech). " +
+                "Review (top of Words) shows them as flashcards; words you know come back after 1, 3, 7, 14, 30, then 90 days.",
         )
         HelpItem(
             "Better results",

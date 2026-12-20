@@ -30,6 +30,7 @@ private sealed interface Screen {
     data class Load(val url: String) : Screen
     data class Read(val doc: Doc) : Screen
     data class Web(val url: String, val note: String? = null) : Screen
+    data object Review : Screen
 }
 
 /**
@@ -47,6 +48,7 @@ private object ScreenStore {
                 is Screen.Load -> org.json.JSONObject().put("type", "load").put("url", s.url)
                 is Screen.Read -> org.json.JSONObject().put("type", "read").put("doc", Library.toJson(s.doc))
                 is Screen.Web -> org.json.JSONObject().put("type", "web").put("url", s.url).put("note", s.note ?: "")
+                Screen.Review -> org.json.JSONObject().put("type", "review")
             },
         )
         japreader.writeSafely(file, a.toString())
@@ -61,6 +63,7 @@ private object ScreenStore {
                 "load" -> Screen.Load(o.getString("url"))
                 "read" -> Screen.Read(Library.fromJson(o.getJSONObject("doc")))
                 "web" -> Screen.Web(o.getString("url"), o.optString("note").ifEmpty { null })
+                "review" -> Screen.Review
                 else -> Screen.Home
             }
         }.takeIf { it.firstOrNull() == Screen.Home }
@@ -136,28 +139,26 @@ internal fun findUrl(text: String): String? {
     return url
 }
 
-/** A .txt file (UTF-8, UTF-16 or Shift_JIS; Aozora Bunko markup removed) as a library text. */
+/** A .txt file (UTF-8, UTF-16 or Shift_JIS; Aozora Bunko markup removed) as a book. */
 internal fun docFromFile(context: Context, uri: Uri): Doc {
     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     }?.substringBeforeLast('.') ?: "Text file"
-    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(64 * 1024)
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            out.write(buf, 0, n)
-            if (out.size() > MAX_FILE_BYTES) error("The file is larger than 8 MB.")
-        }
-        out.toByteArray()
-    } ?: error("Could not read the file.")
-    val cleaned = TextFile.cleanAozora(TextFile.decode(bytes))
-    val paragraphs = Doc.splitParagraphs(cleaned.text).let { p ->
-        if (cleaned.title.isNotEmpty() && p.firstOrNull() == cleaned.title) p.drop(1) else p
+    val bytes = context.contentResolver.openInputStream(uri)?.use { readLimited(it) } ?: error("Could not read the file.")
+    return bookFromBytes(bytes, name)
+}
+
+/** Reads at most 8 MB, the most a text file may have. */
+internal fun readLimited(input: java.io.InputStream): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        out.write(buf, 0, n)
+        if (out.size() > MAX_FILE_BYTES) error("The file is larger than 8 MB.")
     }
-    if (paragraphs.isEmpty()) error("The file has no text.")
-    return Doc.fromText("", cleaned.title.ifEmpty { name }).copy(paragraphs = paragraphs)
+    return out.toByteArray()
 }
 
 private const val MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -208,6 +209,8 @@ private fun Screen(
             open = { stack += Screen.Read(it) },
             openUrl = { stack += Screen.Load(it) },
             paste = { stack += Screen.Paste() },
+            browse = { stack += Screen.Web(BROWSE_HOME) },
+            review = { stack += Screen.Review },
         )
         is Screen.Paste -> PasteScreen(onBack = back, onRead = { replaceTop(Screen.Read(Library.save(it))) })
         is Screen.Load -> LoadScreen(
@@ -218,15 +221,17 @@ private fun Screen(
             screen.doc, onBack = back, onSaved = { replaceTop(Screen.Read(it)) },
             onOpenPage = { stack += Screen.Web(it) },
         )
+        Screen.Review -> japreader.lookup.ReviewScreen(onBack = back)
         is Screen.Web -> WebPageScreen(screen.url, screen.note, onClose = back, onRead = { doc ->
-            back()
-            val prev = stack.last()
+            val prev = stack.getOrNull(stack.lastIndex - 1)
             // Only the same page replaces the text; a different story read from here opens on its own.
             if (prev is Screen.Read && samePage(prev.doc.url, doc.url ?: screen.url)) {
                 // Re-read the same page (e.g. after signing in): replace the text, keep it saved if it was.
+                back()
                 val merged = doc.copy(id = prev.doc.id, created = prev.doc.created, saved = prev.doc.saved)
                 replaceTop(Screen.Read(if (merged.saved) Library.save(merged.copy(position = 0)) else merged))
             } else {
+                // The browser stays below: Back from the text returns to the page you were on.
                 stack += Screen.Read(doc)
             }
         })

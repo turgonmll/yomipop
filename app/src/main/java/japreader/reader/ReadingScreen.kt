@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -145,6 +146,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
     var mincho by remember { mutableStateOf(ReaderPrefs.mincho(context)) }
     var lineGap by remember { mutableStateOf(ReaderPrefs.lineGap(context)) }
     var menu by remember { mutableStateOf(false) }
+    var chapters by remember { mutableStateOf(false) }
     var furiganaMenu by remember { mutableStateOf(false) }
     var selection by remember(doc.id) { mutableStateOf<Selection?>(null) }
     // What the panel shows; kept while it slides away after closing.
@@ -160,7 +162,18 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
         }
     }
     val words by produceState<List<List<Word>>?>(null, doc) {
-        value = withContext(Dispatchers.Default) { blocks.map { Engine.furigana.words(it) } }
+        value = withContext(Dispatchers.Default) {
+            blocks.mapIndexed { i, b ->
+                val p = if (hasTitle) i - 1 else i
+                val w = Engine.furigana.words(b)
+                when {
+                    // A chapter number (一, 二…) needs no reading.
+                    p in doc.headings && b.all { it in "一二三四五六七八九十百〇0123456789０１２３４５６７８９" } ->
+                        w.map { it.copy(pieces = it.pieces.map { r -> r.copy(reading = null) }) }
+                    else -> doc.ruby[p]?.let { applyAuthorReadings(w, it) } ?: w
+                }
+            }
+        }
     }
     // How common each word is, for "only less common words" (empty without a frequency dictionary).
     val ranks by produceState<Map<String, Int>>(emptyMap(), words) {
@@ -182,6 +195,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = doc.position)
 
+    if (doc.saved) LaunchedEffect(doc.id) { Library.markRead(doc.id) }
     if (doc.saved) LaunchedEffect(doc.id) {
         snapshotFlow { listState.firstVisibleItemIndex }.collectLatest { delay(800); Library.setPosition(doc.id, it) }
     }
@@ -303,6 +317,9 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (doc.headings.size >= 2) DropdownMenuItem(text = { Text("Chapters…") }, onClick = {
+                                menu = false; chapters = true
+                            })
                             DropdownMenuItem(
                                 text = { Text(if (mincho) "Font: 明朝 Mincho (tap for Gothic)" else "Font: ゴシック Gothic (tap for Mincho)") },
                                 onClick = { mincho = !mincho; ReaderPrefs.setMincho(context, mincho) },
@@ -338,7 +355,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                                 fontSize -= 2; ReaderPrefs.setFontSize(context, fontSize)
                             })
                             doc.url?.let { url ->
-                                DropdownMenuItem(text = { Text("Open page here (to sign in)") }, onClick = {
+                                if (!doc.book) DropdownMenuItem(text = { Text("Open page here (to sign in)") }, onClick = {
                                     menu = false; onOpenPage(url)
                                 })
                                 DropdownMenuItem(text = { Text("Open in browser") }, onClick = {
@@ -389,13 +406,14 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                             sel.start until sel.start + (sel.result?.matchedLength ?: 1).coerceAtLeast(1)
                         } else null
                         val isTitle = hasTitle && i == 0
+                        val isHeading = (if (hasTitle) i - 1 else i) in doc.headings
                         if (i == 0) ArticleHeader(doc)
                         val colors = if (!colorWords) emptyMap() else
                             words?.getOrNull(i).orEmpty().mapNotNull { wd -> difficultyColor(rankOf(wd))?.let { wd.start to it } }.toMap()
                         FuriganaParagraph(
                             words = blockWords,
                             wordColors = colors,
-                            fontSize = if (isTitle) (fontSize * 1.25f).sp else fontSize.sp,
+                            fontSize = if (isTitle) (fontSize * 1.25f).sp else if (isHeading) (fontSize * 1.15f).sp else fontSize.sp,
                             showFurigana = furiganaMode != ReaderPrefs.OFF,
                             highlight = range,
                             onTap = { index, y ->
@@ -415,7 +433,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                             // Paragraph gap in step with the text size (as TangoRisto did), so
                             // paragraphs stay apart at large sizes too.
                             modifier = Modifier.padding(horizontal = 20.dp).padding(
-                                top = if (i == 0) 12.dp else 0.dp,
+                                top = if (i == 0) 12.dp else if (isHeading) with(density) { (fontSize.sp * 1.2f).toDp() } else 0.dp,
                                 bottom = with(density) { (fontSize.sp * if (isTitle) 0.9f else 0.8f).toDp() },
                             ),
                         )
@@ -424,9 +442,31 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                         )
                     }
-                    doc.url?.let { url -> item { Box(Modifier.padding(horizontal = 20.dp)) { PartialStoryHint(doc, url, onOpenPage) } } }
+                    doc.url?.takeIf { !doc.book }?.let { url -> item { Box(Modifier.padding(horizontal = 20.dp)) { PartialStoryHint(doc, url, onOpenPage) } } }
                 }
             }
+            if (chapters) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { chapters = false },
+                title = { Text("Chapters") },
+                text = {
+                    LazyColumn {
+                        itemsIndexed(doc.headings) { _, p ->
+                            // The heading, and the chapter's first words when the heading is only a number.
+                            val heading = doc.paragraphs.getOrNull(p).orEmpty()
+                            val first = doc.paragraphs.getOrNull(p + 1).orEmpty()
+                            Text(
+                                if (heading.length <= 3 && first.isNotEmpty()) "$heading　${first.take(14)}…" else heading,
+                                fontSize = 18.sp,
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    chapters = false
+                                    scope.launch { listState.scrollToItem(if (hasTitle) p + 1 else p) }
+                                }.padding(vertical = 12.dp),
+                            )
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { chapters = false }) { Text("Close") } },
+            )
             AnimatedVisibility(
                 visible = selection != null,
                 enter = slideInVertically { it },
