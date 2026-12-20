@@ -359,7 +359,7 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
                 TextButton(onClick = openNews, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Today's news (NHK)") }
             }
             // The book or text you were reading, unless finished.
-            val current = if (shelf == 0 || shelf == 2) list.filter { it.lastRead > 0 && percentRead(it) in 1..95 }.maxByOrNull { it.lastRead } else null
+            val current = if (shelf == 0 || shelf == 2) list.filter { it.lastRead > 0 && (it.position > 0 || it.offset > 0f) && percentRead(it) <= 95 }.maxByOrNull { it.lastRead } else null
             if (current != null) item(key = "continue") {
                 androidx.compose.material3.Card(
                     onClick = { open(current) },
@@ -369,7 +369,7 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
                         Text("Continue reading", style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(current.displayTitle, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
-                        Text("${percentRead(current)}% read", style = MaterialTheme.typography.bodyMedium,
+                        Text(readLabel(current), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         androidx.compose.material3.LinearProgressIndicator(
                             progress = { percentRead(current) / 100f },
@@ -435,6 +435,9 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
     }
 }
 
+/** "37% read", or "under 1% read" in a long book you have only just started. */
+private fun readLabel(doc: Doc) = percentRead(doc).let { if (it == 0) "under 1% read" else "$it% read" }
+
 /** How far into [doc] you are, 0–100. */
 private fun percentRead(doc: Doc): Int {
     val total = doc.paragraphs.size + if (doc.title.isNotBlank()) 1 else 0
@@ -454,7 +457,7 @@ private fun DocRow(doc: Doc, extra: String?, onClick: () -> Unit, onLongClick: (
         doc.picture?.let { Thumbnail(News.thumbnail(it)); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(doc.displayTitle, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            val progress = percentRead(doc).takeIf { it > 0 }?.let { "$it% read" }
+            val progress = if (doc.position > 0 || doc.offset > 0f) readLabel(doc) else null
             Text(
                 listOfNotNull(doc.site, formatDate(doc.created), "%,d字".format(doc.paragraphs.sumOf { it.length }), progress, extra)
                     .joinToString(" · "),

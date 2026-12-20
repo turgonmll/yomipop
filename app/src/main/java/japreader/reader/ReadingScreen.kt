@@ -64,6 +64,7 @@ import japreader.ui.LookupResults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -204,14 +205,32 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
         }
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = doc.position)
+    /** Where you are: the paragraph at the top, and how far into it (0–1 of its height). */
+    fun place(): Pair<Int, Float> {
+        val i = listState.firstVisibleItemIndex
+        val size = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }?.size ?: 0
+        return i to if (size > 0) (listState.firstVisibleItemScrollOffset.toFloat() / size).coerceIn(0f, 1f) else 0f
+    }
+    // Back to the exact line: once the paragraph is laid out, scroll as far into it as you were
+    // (a share of its height, so it still fits after a text size change).
+    var placed by remember(doc.id) { mutableStateOf(doc.offset <= 0f) }
+    if (!placed && words != null) LaunchedEffect(doc.id) {
+        val item = snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == doc.position } }
+            .first { it != null }!!
+        listState.scrollToItem(doc.position, (doc.offset * item.size).toInt())
+        placed = true
+    }
 
     if (doc.saved) LaunchedEffect(doc.id) { Library.markRead(doc.id) }
     if (doc.saved) LaunchedEffect(doc.id) {
-        snapshotFlow { listState.firstVisibleItemIndex }.collectLatest { delay(800); Library.setPosition(doc.id, it) }
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }.collectLatest {
+            delay(800)
+            if (placed) place().let { (i, f) -> Library.setPosition(doc.id, i, f) }
+        }
     }
     // Also on leaving, so a quick Back right after scrolling is not lost.
     if (doc.saved) androidx.compose.runtime.DisposableEffect(doc.id) {
-        onDispose { Library.setPosition(doc.id, listState.firstVisibleItemIndex) }
+        onDispose { if (placed) place().let { (i, f) -> Library.setPosition(doc.id, i, f) } }
     }
 
     /** Look up the word a tap at [index] of block [block] lands in (from its start, not the tapped character). */
