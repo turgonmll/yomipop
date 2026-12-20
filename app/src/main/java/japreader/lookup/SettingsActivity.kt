@@ -336,12 +336,13 @@ private fun HelpScreen() {
             "Reading websites",
             "Web (top bar) → Browse the web, or + → Browse the web, opens DuckDuckGo; the list button has sites to read " +
                 "(Aozora Bunko, folktales, NHK News Web Easy). On any page, tap Read to read it with furigana; " +
-                "Back returns you to the page. An Aozora story's .zip download opens as a book.",
+                "Back returns you to the page. An Aozora story (its web page or its .zip download) opens as a book.",
         )
         HelpItem(
             "Books",
             "Books (top bar): Aozora stories you downloaded and easy stories that come with the app. " +
                 "Web: pages and articles you saved. Texts: pasted text and .txt files. " +
+                "News: NHK stories you saved (the news feed in ☰ → News keeps stories offline for a week by itself). " +
                 "\"Continue reading\" takes you back to where you stopped; long-press a book to delete it. " +
                 "Aozora stories show the author's own readings as furigana, and ⋮ → Chapters jumps to a chapter. " +
                 "Each text shows a JLPT level and its share of N5–N4 words (from the JLPT word lists).",

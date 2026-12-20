@@ -53,6 +53,7 @@ fun WebPageScreen(url: String, note: String?, onClose: () -> Unit, onRead: (Doc)
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
+    var reading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var hasPage by remember { mutableStateOf(url.isNotEmpty()) }
@@ -143,12 +144,13 @@ fun WebPageScreen(url: String, note: String?, onClose: () -> Unit, onRead: (Doc)
                             }
                         }
                     }
-                    TextButton(enabled = hasPage, onClick = {
+                    TextButton(enabled = hasPage && !reading, onClick = {
+                        reading = true
                         scope.launch {
-                            val doc = webView.extractArticle(context)
+                            val doc = try { webView.extractArticle(context) } finally { reading = false }
                             if (doc != null) onRead(doc) else message = "No article text found on this page."
                         }
-                    }) { Text("Read") }
+                    }) { Text(if (reading) "Reading…" else "Read") }
                 },
             )
         },
@@ -157,7 +159,7 @@ fun WebPageScreen(url: String, note: String?, onClose: () -> Unit, onRead: (Doc)
             AddressBar(address, onChange = { address = it }, onGo = {
                 addressToUrl(address)?.let { focus.clearFocus(); hasPage = true; webView.loadUrl(it) }
             }, focusFirst = !hasPage)
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (loading || reading) LinearProgressIndicator(Modifier.fillMaxWidth())
             note?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp))

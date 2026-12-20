@@ -91,7 +91,9 @@ fun ArticleLoader(url: String, onLoaded: (Doc) -> Unit, onFailed: (String) -> Un
 suspend fun WebView.extractArticle(context: android.content.Context): Doc? {
     debugDump(this)
     val found = extract(extractScript(context))?.takeIf { it.length >= 20 } ?: return null
-    return runCatching { found.toDoc(url ?: "") }.getOrNull()
+    val page = url ?: ""
+    // A whole novel takes a moment to turn into a book: not on the main thread.
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { found.toDoc(page) }.getOrNull() }
 }
 
 private var cachedScript: String? = null

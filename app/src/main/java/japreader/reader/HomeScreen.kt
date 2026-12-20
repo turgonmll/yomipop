@@ -5,6 +5,7 @@ import androidx.compose.runtime.setValue
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,7 +106,7 @@ internal fun HomeScreen(
     browse: () -> Unit, review: () -> Unit,
 ) {
     var tab by section
-    // Library's shelves: 0 Books, 1 Web (saved pages), 2 Texts (pasted text, .txt files).
+    // Library's shelves: 0 Books, 1 Web (saved pages), 2 Texts (pasted text, .txt files), 3 News (saved stories).
     var shelf by rememberSaveable { mutableStateOf(0) }
     var addMenu by remember { mutableStateOf(false) }
     var urlDialog by remember { mutableStateOf(false) }
@@ -131,6 +132,8 @@ internal fun HomeScreen(
         )
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    // Back from News, Search or Words returns to the library (the shelf you were on).
+    BackHandler(enabled = !drawer.isOpen && tab != 0) { tab = 0 }
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -169,9 +172,10 @@ internal fun HomeScreen(
                 Column(Modifier.statusBarsPadding()) {
                     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Filled.Menu, "Menu") }
-                        // Books · Web · News as tabs next to ☰ (the user's wish 2026-12-20).
-                        if (tab == 0 || tab == 1) LazyRow(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            val tabs = SHELVES.mapIndexed { i, name -> name to (tab == 0 && shelf == i) } + ("News" to (tab == 1))
+                        // The library's shelves as tabs next to ☰ (the user's wish 2026-12-20). News here is
+                        // the stories you saved; the live feed (kept offline a week) is ☰ → News.
+                        if (tab == 0) LazyRow(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            val tabs = SHELVES.mapIndexed { i, name -> name to (shelf == i) }
                             itemsIndexed(tabs) { i, (name, chosen) ->
                                 Text(
                                     name,
@@ -180,9 +184,7 @@ internal fun HomeScreen(
                                     textDecoration = if (chosen) androidx.compose.ui.text.style.TextDecoration.Underline else null,
                                     color = if (chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    modifier = Modifier.clickable {
-                                        if (i == SHELVES.size) tab = 1 else { tab = 0; shelf = i }
-                                    }.padding(horizontal = 10.dp, vertical = 12.dp),
+                                    modifier = Modifier.clickable { shelf = i }.padding(horizontal = 10.dp, vertical = 12.dp),
                                 )
                             }
                         } else Spacer(Modifier.weight(1f))
@@ -221,7 +223,7 @@ internal fun HomeScreen(
                 PageTitle(if (tab == 0) SHELVES[shelf] else SECTIONS[tab].title, subtitle(tab, feedIndex, shelf))
                 if (dictionaries.isEmpty()) NoDictionaryBanner { openSettings(context, SettingsActivity.TAB_DICTIONARIES) }
                 when (tab) {
-                    0 -> LibraryList(open, shelf, browse)
+                    0 -> LibraryList(open, shelf, browse, openNews = { tab = 1 })
                     1 -> NewsList(feedIndex, { feedIndex = it }, newsRefresh, openUrl)
                     2 -> SearchScreen()
                     else -> WordsScreen()
@@ -239,7 +241,8 @@ private fun subtitle(tab: Int, feedIndex: Int, shelf: Int): String = when (tab) 
         when (shelf) {
             0 -> if (n == 0) "your books and easy reads" else "$n ${if (n == 1) "book" else "books"} · easy reads below"
             1 -> if (n == 0) "web pages and articles you save" else "$n saved · newest first"
-            else -> if (n == 0) "pasted text and .txt files" else "$n ${if (n == 1) "text" else "texts"} · newest first"
+            2 -> if (n == 0) "pasted text and .txt files" else "$n ${if (n == 1) "text" else "texts"} · newest first"
+            else -> if (n == 0) "NHK stories you save" else "$n saved · newest first"
         }
     }
     // NewsStore keeps stories offline for a week; they are not in the library.
@@ -288,22 +291,26 @@ private fun ListDivider() = HorizontalDivider(
     color = MaterialTheme.colorScheme.outlineVariant,
 )
 
-internal val SHELVES = listOf("Books", "Web", "Texts")
+internal val SHELVES = listOf("Books", "Web", "Texts", "News")
 
 /**
  * Which shelf a library text is on: 0 Books (Aozora stories, bundled or downloaded),
- * 1 Web (pages and articles you saved), 2 Texts (pasted text, .txt files, shared text).
+ * 1 Web (pages and articles you saved), 2 Texts (pasted text, .txt files, shared text),
+ * 3 News (NHK stories you saved; the feed's week-long offline copies are not in the library).
  */
 internal fun shelfOf(doc: Doc) = when {
     doc.url == null -> 2
     doc.book -> 0
+    isNhk(doc.url) -> 3
     else -> 1
 }
+
+internal fun isNhk(url: String) = Uri.parse(url).host.orEmpty().let { it.endsWith("nhk.or.jp") || it.endsWith("web.nhk") }
 
 /** The library: one shelf ([SHELVES]); Books also lists the easy stories that come with the app. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit) {
+private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, openNews: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val docs by Library.docs.collectAsState()
@@ -329,11 +336,15 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit) {
     Column {
         if (shelf != 0 && list.isEmpty()) {
             if (shelf == 1) TextButton(onClick = browse, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Browse the web") }
+            if (shelf == 3) TextButton(onClick = openNews, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Today's news (NHK)") }
             Hint(
-                (if (shelf == 1) "Nothing saved yet.\n\nBrowse the web and tap Read on a page, or open an article in News, " +
-                    "then tap Save. News stories are kept offline for a week by themselves; only the ones you save come here."
-                else "No texts yet.\n\nTap + to paste text or open a .txt file, or share text from another app to YomiPop " +
-                    "and tap Save.") +
+                (when (shelf) {
+                    1 -> "Nothing saved yet.\n\nBrowse the web and tap Read on a page, then tap Save."
+                    3 -> "No saved stories yet.\n\nOpen today's news, read a story and tap Save to keep it here for good. " +
+                        "The news feed keeps stories offline for a week by itself; those stay in the feed."
+                    else -> "No texts yet.\n\nTap + to paste text or open a .txt file, or share text from another app to YomiPop " +
+                        "and tap Save."
+                }) +
                     "\n\nWhile reading: tap a word to look it up (tap again inside it for a part of it), " +
                     "ふりがな chooses which words get readings, ⋮ colours words by how rare they are, " +
                     "‹ › to step through words, ★ to save a word.",
@@ -344,8 +355,11 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit) {
             if (shelf == 1) item(key = "browse") {
                 TextButton(onClick = browse, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Browse the web") }
             }
+            if (shelf == 3) item(key = "feed") {
+                TextButton(onClick = openNews, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Today's news (NHK)") }
+            }
             // The book or text you were reading, unless finished.
-            val current = if (shelf != 1) list.filter { it.lastRead > 0 && percentRead(it) in 1..95 }.maxByOrNull { it.lastRead } else null
+            val current = if (shelf == 0 || shelf == 2) list.filter { it.lastRead > 0 && percentRead(it) in 1..95 }.maxByOrNull { it.lastRead } else null
             if (current != null) item(key = "continue") {
                 androidx.compose.material3.Card(
                     onClick = { open(current) },

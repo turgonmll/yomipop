@@ -27,8 +27,10 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
   found from their dictionary form (食べさせられた → 食べる), and spellings of
   one entry are shown as one result.
 - **Library tabs**: Books · Web (pages and articles you saved) · Texts (pasted
-  text, .txt files) · News. News stories are kept offline for a week by
-  themselves; only the ones you save go to Web.
+  text, .txt files) · News (NHK stories you saved). The news feed (☰ → News)
+  keeps stories offline for a week by itself; those stay in the feed. An Aozora
+  story's web page or .zip download opens as a book with the author's readings.
+  Long books open at once (furigana fills in from where you left off).
 - **Words**: ▶ says a word with the phone's own text-to-speech; ★ saves a word with the sentence you found it in; review them as
   flashcards (spaced: 1, 3, 7, 14, 30, 90 days), or export a tab-separated
   file that Anki (File → Import) or a spreadsheet can open.

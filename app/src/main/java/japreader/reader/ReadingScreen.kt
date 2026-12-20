@@ -161,23 +161,33 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
             panelContext = japreader.LookupContext(blocks[it.block], it.start, doc.displayTitle)
         }
     }
-    val words by produceState<List<List<Word>>?>(null, doc) {
-        value = withContext(Dispatchers.Default) {
-            blocks.mapIndexed { i, b ->
-                val p = if (hasTitle) i - 1 else i
-                val w = Engine.furigana.words(b)
-                when {
-                    // A chapter number (一, 二…) needs no reading.
-                    p in doc.headings && b.all { it in "一二三四五六七八九十百〇0123456789０１２３４５６７８９" } ->
-                        w.map { it.copy(pieces = it.pieces.map { r -> r.copy(reading = null) }) }
-                    else -> doc.ruby[p]?.let { applyAuthorReadings(w, it) } ?: w
-                }
+    // Words with readings, block by block: from where you left off onwards first, a few dozen
+    // at a time, so a long book opens at once (blocks not done yet show as plain text).
+    val words by produceState<List<List<Word>?>?>(null, doc) {
+        fun wordsOf(i: Int): List<Word> {
+            val b = blocks[i]
+            val p = if (hasTitle) i - 1 else i
+            val w = Engine.furigana.words(b)
+            return when {
+                // A chapter number (一, 二…) needs no reading.
+                p in doc.headings && b.all { it in "一二三四五六七八九十百〇0123456789０１２３４５６７８９" } ->
+                    w.map { it.copy(pieces = it.pieces.map { r -> r.copy(reading = null) }) }
+                else -> doc.ruby[p]?.let { applyAuthorReadings(w, it) } ?: w
             }
         }
+        val out = arrayOfNulls<List<Word>>(blocks.size)
+        val from = (doc.position - 3).coerceIn(0, blocks.size)
+        for (chunk in ((from until blocks.size) + (0 until from)).chunked(40)) {
+            withContext(Dispatchers.Default) { for (i in chunk) out[i] = wordsOf(i) }
+            value = out.toList()
+        }
+        if (blocks.isEmpty()) value = emptyList()
     }
+    val allWordsReady = words?.all { it != null } == true
     // How common each word is, for "only less common words" (empty without a frequency dictionary).
-    val ranks by produceState<Map<String, Int>>(emptyMap(), words) {
-        val w = words ?: return@produceState
+    val ranks by produceState<Map<String, Int>>(emptyMap(), allWordsReady) {
+        if (!allWordsReady) return@produceState
+        val w = words?.filterNotNull() ?: return@produceState
         value = Engine.frequencyRanks(w.flatten().filter { it.pieces.any { p -> p.reading != null } }.flatMap { listOf(it.base, it.text) }.toSet())
     }
     fun rankOf(word: Word): Int? = minOf(ranks[word.base] ?: Int.MAX_VALUE, ranks[word.text] ?: Int.MAX_VALUE)
@@ -188,9 +198,9 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
         fun plain(word: Word) = word.copy(pieces = word.pieces.map { it.copy(reading = null) })
         when {
             w == null -> w
-            furiganaMode == ReaderPrefs.TAPPED -> w.map { block -> block.map { if (it.base in revealedSet) it else plain(it) } }
+            furiganaMode == ReaderPrefs.TAPPED -> w.map { block -> block?.map { if (it.base in revealedSet) it else plain(it) } }
             furiganaMode != ReaderPrefs.UNCOMMON || ranks.isEmpty() -> w
-            else -> w.map { block -> block.map { if ((rankOf(it) ?: Int.MAX_VALUE) <= commonTop) plain(it) else it } }
+            else -> w.map { block -> block?.map { if ((rankOf(it) ?: Int.MAX_VALUE) <= commonTop) plain(it) else it } }
         }
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = doc.position)
@@ -230,7 +240,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
     fun step(direction: Int) {
         val sel = selection ?: return
         val all = words ?: return
-        val starts = all.flatMapIndexed { b, ws -> ws.filter { JapaneseText.hasJapanese(it.text) }.map { b to it.start } }
+        val starts = all.flatMapIndexed { b, ws -> ws.orEmpty().filter { JapaneseText.hasJapanese(it.text) }.map { b to it.start } }
         val here = starts.indexOfLast { (b, st) -> b < sel.block || (b == sel.block && st <= sel.start) }
         val target = if (direction > 0) {
             val end = sel.start + (sel.result?.matchedLength ?: 1).coerceAtLeast(1)
@@ -271,7 +281,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                                 text = {
                                     Column {
                                         Text(mark(furiganaMode == ReaderPrefs.UNCOMMON) + "Only less common words")
-                                        if (ranks.isEmpty() && words != null) Text(
+                                        if (ranks.isEmpty() && allWordsReady) Text(
                                             "    Needs Word frequency (JPDB): ☰ → Dictionaries & settings",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -339,7 +349,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                                     Column {
                                         Text(if (colorWords) "Colour by difficulty: on" else "Colour by difficulty: off")
                                         Text(
-                                            if (ranks.isEmpty() && words != null) "Needs Word frequency (JPDB)"
+                                            if (ranks.isEmpty() && allWordsReady) "Needs Word frequency (JPDB)"
                                             else "green, amber, orange, red: rarer and rarer",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -411,7 +421,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                         val colors = if (!colorWords) emptyMap() else
                             words?.getOrNull(i).orEmpty().mapNotNull { wd -> difficultyColor(rankOf(wd))?.let { wd.start to it } }.toMap()
                         FuriganaParagraph(
-                            words = blockWords,
+                            words = blockWords ?: listOf(Word(0, blocks[i], listOf(japreader.core.furigana.Ruby(blocks[i], null)))),
                             wordColors = colors,
                             fontSize = if (isTitle) (fontSize * 1.25f).sp else if (isHeading) (fontSize * 1.15f).sp else fontSize.sp,
                             showFurigana = furiganaMode != ReaderPrefs.OFF,
@@ -522,7 +532,7 @@ private fun ArticleHeader(doc: Doc) {
 @Composable
 private fun PartialStoryHint(doc: Doc, url: String, onOpenPage: (String) -> Unit) {
     val cut = NewsStore.isCut(doc)
-    val nhk = Uri.parse(url).host.orEmpty().let { it.endsWith("nhk.or.jp") || it.endsWith("web.nhk") }
+    val nhk = isNhk(url)
     Column(Modifier.padding(top = 8.dp)) {
         Text(
             when {
