@@ -40,6 +40,17 @@ object AutoPopup {
         if (on) context.startForegroundService(intent) else context.stopService(intent)
     }
 
+    /**
+     * Called when a YomiPop screen comes to the front: if auto-popup is on but its watcher
+     * isn't running (an update or restart stopped it and the phone didn't let it start
+     * again, as Xiaomi does without "Autostart"), start it now.
+     */
+    fun ensureRunning(context: Context) {
+        if (ClipboardWatcherService.running || !isEnabled(context)) return
+        if (!canReadLogs(context) || !canDrawOverlays(context)) return
+        runCatching { context.startForegroundService(Intent(context, ClipboardWatcherService::class.java)) }
+    }
+
     /** READ_LOGS: only grantable over adb (see the Settings tab). */
     fun canReadLogs(context: Context) =
         context.checkSelfPermission(Manifest.permission.READ_LOGS) == PackageManager.PERMISSION_GRANTED
@@ -71,6 +82,7 @@ class ClipboardWatcherService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Companion.running = true
         val notification = notification()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -91,6 +103,7 @@ class ClipboardWatcherService : Service() {
     }
 
     override fun onDestroy() {
+        Companion.running = false
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).removePrimaryClipChangedListener(clipListener)
         running = false
         logcat?.destroy()
@@ -172,6 +185,10 @@ class ClipboardWatcherService : Service() {
     companion object {
         /** A YomiPop screen has been in front since the app process started. */
         @Volatile private var screenShown = false
+
+        /** The watcher service exists in this process. */
+        @Volatile var running = false
+            private set
 
         /**
          * Called whenever a YomiPop screen comes to the front. Android 13+ lets an app read

@@ -102,6 +102,25 @@ fun SettingsScreen(resumes: Int) {
                 )
             }
         }
+        // Xiaomi (MIUI / HyperOS) has a permission of its own, off by default, without which
+        // the popup can't open over other apps: Android allows it, MIUI aborts it.
+        if (android.os.Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")) {
+            val allowed = remember(resumes) { miuiOpAllowed(context, MIUI_BACKGROUND_POPUPS) == true && miuiOpAllowed(context, MIUI_AUTOSTART) == true }
+            Status(
+                ok = allowed,
+                title = "Xiaomi: pop-ups in the background, Autostart",
+                body = "Xiaomi phones also need two settings of their own, in App info: \"Autostart\" on (so " +
+                    "auto-popup comes back after an update or restart) and, under Other permissions, \"Display " +
+                    "pop-up windows while running in the background\" (so the popup can open over other apps).",
+            ) {
+                OutlinedButton(onClick = {
+                    val miui = Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", context.packageName)
+                    runCatching { context.startActivity(miui) }.onFailure {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                    }
+                }) { Text("Open setting") }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Text(
             "While on, a silent notification shows (Android stops background apps without one). " +
@@ -172,3 +191,19 @@ private fun Status(ok: Boolean, title: String, body: String, action: @Composable
         }
     }
 }
+
+private const val MIUI_BACKGROUND_POPUPS = 10021
+private const val MIUI_AUTOSTART = 10008
+
+/**
+ * Xiaomi's own permissions (MIUI app ops): 10021 "Display pop-up windows while running in
+ * the background", 10008 "Autostart". Read through a hidden AppOpsManager method that many
+ * apps use for this; null when the phone doesn't answer.
+ */
+private fun miuiOpAllowed(context: android.content.Context, op: Int): Boolean? = runCatching {
+    val ops = context.getSystemService(android.app.AppOpsManager::class.java)
+    val check = android.app.AppOpsManager::class.java.getMethod(
+        "checkOpNoThrow", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java,
+    )
+    (check.invoke(ops, op, android.os.Process.myUid(), context.packageName) as Int) == android.app.AppOpsManager.MODE_ALLOWED
+}.getOrNull()

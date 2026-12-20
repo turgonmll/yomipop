@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +84,49 @@ object ReaderPrefs {
     fun setLineGap(c: Context, v: Float) = prefs(c).edit().putFloat("line_gap", v).apply()
     fun commonTop(c: Context) = prefs(c).getInt("common_top", 5000)
     fun setCommonTop(c: Context, v: Int) = prefs(c).edit().putInt("common_top", v).apply()
+    /** Furigana only on words you have tapped (see [revealed]). */
+    const val TAPPED = 3
+    /** Colour words by how common they are (needs a frequency dictionary). */
+    fun colorWords(c: Context) = prefs(c).getBoolean("color_words", true)
+    fun setColorWords(c: Context, v: Boolean) = prefs(c).edit().putBoolean("color_words", v).apply()
+
+    /** Dictionary forms of the words you have tapped, for [TAPPED]: their furigana stays on. */
+    val revealed = androidx.compose.runtime.mutableStateListOf<String>()
+    private var revealedLoaded = false
+    fun loadRevealed(c: Context) {
+        if (revealedLoaded) return
+        revealedLoaded = true
+        revealed.addAll(prefs(c).getString("revealed", "").orEmpty().split('\n').filter { it.isNotEmpty() })
+    }
+    fun reveal(c: Context, base: String) {
+        if (base.isEmpty() || base in revealed) return
+        revealed += base
+        while (revealed.size > 5000) revealed.removeAt(0)
+        prefs(c).edit().putString("revealed", revealed.joinToString("\n")).apply()
+    }
+    fun forgetRevealed(c: Context) {
+        revealed.clear()
+        prefs(c).edit().remove("revealed").apply()
+    }
+}
+
+/**
+ * How rare a word is, as a colour (TangoRisto coloured words by JLPT level; this goes by
+ * the frequency list instead). Null: common (top 5,000) or not in the list (mostly names).
+ */
+@Composable
+private fun difficultyColor(rank: Int?): androidx.compose.ui.graphics.Color? {
+    // The JPDB list comes from anime, dramas and novels, where everyday news words rank
+    // lower than one would think (交通 ~10,000+, 大雪 ~28,000): so the top 5,000 stay plain.
+    if (rank == null || rank <= 5000) return null
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val (light, night) = when {
+        rank <= 10000 -> 0xFF2E7D32 to 0xFF81C784 // green
+        rank <= 20000 -> 0xFF9A7400 to 0xFFFFD54F // amber
+        rank <= 40000 -> 0xFFD84315 to 0xFFFFB74D // orange
+        else -> 0xFFC62828 to 0xFFEF9A9A // red
+    }
+    return androidx.compose.ui.graphics.Color(if (dark) night else light)
 }
 
 /** The word being looked up: which block (0 = title when shown), where it starts, and the result. */
@@ -96,6 +140,8 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
     var fontSize by remember { mutableStateOf(ReaderPrefs.fontSize(context)) }
     var furiganaMode by remember { mutableStateOf(ReaderPrefs.furiganaMode(context)) }
     var commonTop by remember { mutableStateOf(ReaderPrefs.commonTop(context)) }
+    var colorWords by remember { mutableStateOf(ReaderPrefs.colorWords(context)) }
+    remember { ReaderPrefs.loadRevealed(context) }
     var mincho by remember { mutableStateOf(ReaderPrefs.mincho(context)) }
     var lineGap by remember { mutableStateOf(ReaderPrefs.lineGap(context)) }
     var menu by remember { mutableStateOf(false) }
@@ -121,14 +167,17 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
         val w = words ?: return@produceState
         value = Engine.frequencyRanks(w.flatten().filter { it.pieces.any { p -> p.reading != null } }.flatMap { listOf(it.base, it.text) }.toSet())
     }
-    val shownWords = remember(words, ranks, furiganaMode, commonTop) {
+    fun rankOf(word: Word): Int? = minOf(ranks[word.base] ?: Int.MAX_VALUE, ranks[word.text] ?: Int.MAX_VALUE)
+        .takeIf { it != Int.MAX_VALUE }
+    val revealedSet = ReaderPrefs.revealed.toSet()
+    val shownWords = remember(words, ranks, furiganaMode, commonTop, revealedSet) {
         val w = words
-        if (w == null || furiganaMode != ReaderPrefs.UNCOMMON || ranks.isEmpty()) w
-        else w.map { block ->
-            block.map { word ->
-                val rank = minOf(ranks[word.base] ?: Int.MAX_VALUE, ranks[word.text] ?: Int.MAX_VALUE)
-                if (rank <= commonTop) word.copy(pieces = word.pieces.map { it.copy(reading = null) }) else word
-            }
+        fun plain(word: Word) = word.copy(pieces = word.pieces.map { it.copy(reading = null) })
+        when {
+            w == null -> w
+            furiganaMode == ReaderPrefs.TAPPED -> w.map { block -> block.map { if (it.base in revealedSet) it else plain(it) } }
+            furiganaMode != ReaderPrefs.UNCOMMON || ranks.isEmpty() -> w
+            else -> w.map { block -> block.map { if ((rankOf(it) ?: Int.MAX_VALUE) <= commonTop) plain(it) else it } }
         }
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = doc.position)
@@ -148,6 +197,8 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
         selection = Selection(block, index, null)
         scope.launch {
             val (start, r) = Engine.lookupAt(blocks[block], index, words?.getOrNull(block)?.map { it.start }, shown)
+            // "Only words I've tapped": this word's furigana stays on from now on.
+            words?.getOrNull(block)?.lastOrNull { it.start <= index }?.let { ReaderPrefs.reveal(context, it.base) }
             if (selection?.block == block && selection?.start == index) selection = Selection(block, start, r)
         }
     }
@@ -192,6 +243,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                                 when (furiganaMode) {
                                     ReaderPrefs.ALL -> "ふりがな ✓"
                                     ReaderPrefs.UNCOMMON -> "ふりがな ½"
+                                    ReaderPrefs.TAPPED -> "ふりがな tap"
                                     else -> "ふりがな"
                                 },
                             )
@@ -214,8 +266,26 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                                 },
                                 onClick = { setMode(ReaderPrefs.UNCOMMON) },
                             )
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(mark(furiganaMode == ReaderPrefs.TAPPED) + "Only words I've tapped")
+                                        Text("    A word's furigana shows once you've looked it up",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                },
+                                onClick = { setMode(ReaderPrefs.TAPPED) },
+                            )
                             DropdownMenuItem(text = { Text(mark(furiganaMode == ReaderPrefs.OFF) + "Off") },
                                 onClick = { setMode(ReaderPrefs.OFF) })
+                            if (furiganaMode == ReaderPrefs.TAPPED && ReaderPrefs.revealed.isNotEmpty()) {
+                                androidx.compose.material3.HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Forget tapped words (${ReaderPrefs.revealed.size})") },
+                                    onClick = { ReaderPrefs.forgetRevealed(context); furiganaMenu = false },
+                                )
+                            }
                             if (furiganaMode == ReaderPrefs.UNCOMMON) {
                                 androidx.compose.material3.HorizontalDivider()
                                 Text("No furigana on the most common…", style = MaterialTheme.typography.labelMedium,
@@ -246,6 +316,20 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                                     lineGap = gaps[(i + 1) % gaps.size].first
                                     ReaderPrefs.setLineGap(context, lineGap)
                                 },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(if (colorWords) "Colour by difficulty: on" else "Colour by difficulty: off")
+                                        Text(
+                                            if (ranks.isEmpty() && words != null) "Needs Word frequency (JPDB)"
+                                            else "green, amber, orange, red: rarer and rarer",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                onClick = { colorWords = !colorWords; ReaderPrefs.setColorWords(context, colorWords) },
                             )
                             DropdownMenuItem(text = { Text("Larger text") }, enabled = fontSize < 36, onClick = {
                                 fontSize += 2; ReaderPrefs.setFontSize(context, fontSize)
@@ -306,8 +390,11 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                         } else null
                         val isTitle = hasTitle && i == 0
                         if (i == 0) ArticleHeader(doc)
+                        val colors = if (!colorWords) emptyMap() else
+                            words?.getOrNull(i).orEmpty().mapNotNull { wd -> difficultyColor(rankOf(wd))?.let { wd.start to it } }.toMap()
                         FuriganaParagraph(
                             words = blockWords,
+                            wordColors = colors,
                             fontSize = if (isTitle) (fontSize * 1.25f).sp else fontSize.sp,
                             showFurigana = furiganaMode != ReaderPrefs.OFF,
                             highlight = range,

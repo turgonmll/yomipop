@@ -30,8 +30,10 @@ class App : Application() {
         LookupHistory.init(this)
         // Auto-popup: give Android 13+ the chance to ask for log access while a screen is in front.
         registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
-            override fun onActivityResumed(activity: android.app.Activity) =
+            override fun onActivityResumed(activity: android.app.Activity) {
                 japreader.lookup.ClipboardWatcherService.onScreenShown()
+                japreader.lookup.AutoPopup.ensureRunning(activity)
+            }
             override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) {}
             override fun onActivityStarted(activity: android.app.Activity) {}
             override fun onActivityPaused(activity: android.app.Activity) {}

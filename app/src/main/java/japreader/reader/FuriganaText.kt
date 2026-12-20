@@ -70,6 +70,8 @@ private fun latinOrDigit(c: Char) = c in '0'..'9' || c in 'A'..'Z' || c in 'a'..
 @Composable
 fun FuriganaParagraph(
     words: List<Word>,
+    /** Word start → its colour (difficulty); others use the normal text colour. */
+    wordColors: Map<Int, Color> = emptyMap(),
     fontSize: TextUnit,
     showFurigana: Boolean,
     highlight: IntRange?,
@@ -80,6 +82,10 @@ fun FuriganaParagraph(
     lineGap: Float = 0.15f,
 ) {
     val units = remember(words) { units(words) }
+    // Which word each piece belongs to, to colour it with its word.
+    val pieceWord = remember(words) {
+        HashMap<Int, Int>().apply { for (w in words) { var o = w.start; for (p in w.pieces) { put(o, w.start); o += p.text.length } } }
+    }
     // Line height without the extra padding above and below the letters (Trim.Both), so
     // the reading sits right on its kanji, as in Kata and printed books; the space
     // between lines comes only from [lineGap].
@@ -107,7 +113,8 @@ fun FuriganaParagraph(
                 for (p in u.pieces) {
                     val pStart = offset
                     offset += p.text.length
-                    Piece(p, pStart, base, ruby, sizePx, showFurigana, highlight, mark, onTap)
+                    val color = pieceWord[pStart]?.let { wordColors[it] }
+                    Piece(p, pStart, if (color != null) base.copy(color = color) else base, ruby, sizePx, showFurigana, highlight, mark, onTap)
                 }
             }
         }
@@ -196,9 +203,10 @@ private fun highlighted(text: String, start: Int, range: IntRange?, color: Color
     if (range == null || range.last < start || range.first >= start + text.length) return AnnotatedString(text)
     val from = (range.first - start).coerceAtLeast(0)
     val to = (range.last - start + 1).coerceAtMost(text.length)
+    // The word being looked up in bold (as TangoRisto did) with a light tint behind it.
     return buildAnnotatedString {
         append(text)
-        addStyle(SpanStyle(background = color), from, to)
+        addStyle(SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, background = color.copy(alpha = color.alpha * 0.45f)), from, to)
     }
 }
 
