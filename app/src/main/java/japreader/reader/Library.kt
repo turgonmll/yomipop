@@ -47,7 +47,32 @@ data class Doc(
         }
 
         fun splitParagraphs(text: String): List<String> =
-            text.replace("\r", "").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+            text.replace("\r", "").split('\n').map { it.trim() }.filter { it.isNotEmpty() }.flatMap { splitLong(it) }
+
+        /**
+         * A very long paragraph (a whole story without line breaks) split at sentence ends
+         * into pieces of about [max] characters: one huge block is slow to lay out and to tap.
+         */
+        fun splitLong(p: String, max: Int = 600): List<String> {
+            if (p.length <= max) return listOf(p)
+            val out = ArrayList<String>()
+            var start = 0
+            while (p.length - start > max) {
+                var cut = -1
+                for (i in start + max / 2 until start + max) {
+                    if (p[i] in "。！？!?") {
+                        cut = i + 1
+                        while (cut < p.length && p[cut] in "」』）)") cut++
+                        break
+                    }
+                }
+                if (cut < 0) cut = start + max
+                out += p.substring(start, cut).trim()
+                start = cut
+            }
+            out += p.substring(start).trim()
+            return out.filter { it.isNotEmpty() }
+        }
     }
 }
 
@@ -71,8 +96,16 @@ object Library {
 
     /** Saves [doc] and returns the saved copy. */
     fun save(doc: Doc): Doc {
-        val saved = doc.copy(saved = true)
-        _docs.value = (listOf(saved) + _docs.value.filter { it.id != saved.id }).sortedByDescending { it.created }
+        // The same page saved again replaces the copies you have (keeping your place if the text is unchanged).
+        val copies = doc.url?.let { url -> _docs.value.filter { it.id != doc.id && it.url == url } }.orEmpty()
+        val same = copies.firstOrNull()
+        val saved = if (same == null) doc.copy(saved = true) else doc.copy(
+            id = same.id, created = same.created, saved = true,
+            position = if (same.paragraphs == doc.paragraphs) same.position else doc.position,
+        )
+        val gone = copies.map { it.id }.toSet() - saved.id
+        _docs.value = (listOf(saved) + _docs.value.filter { it.id != saved.id && it.id !in gone }).sortedByDescending { it.created }
+        if (gone.isNotEmpty()) scope.launch { gone.forEach { File(dir, "$it.json").delete() } }
         scope.launch { write(saved) }
         return saved
     }

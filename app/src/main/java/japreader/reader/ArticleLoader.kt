@@ -90,7 +90,8 @@ fun ArticleLoader(url: String, onLoaded: (Doc) -> Unit, onFailed: (String) -> Un
 /** Reads the article out of a page already open in [this] WebView. */
 suspend fun WebView.extractArticle(context: android.content.Context): Doc? {
     debugDump(this)
-    return extract(extractScript(context))?.takeIf { it.length >= 20 }?.toDoc(url ?: "")
+    val found = extract(extractScript(context))?.takeIf { it.length >= 20 } ?: return null
+    return runCatching { found.toDoc(url ?: "") }.getOrNull()
 }
 
 private var cachedScript: String? = null
@@ -116,15 +117,24 @@ private suspend fun debugDump(view: WebView) {
 
 
 /** [gate]: the site showed a step only you can do (e.g. NHK ONE's profile choice) instead of the article. */
+/** [aozora]: an Aozora Bunko story page's text in Aozora notation, read as a book. */
 private class Extracted(
     val title: String, val site: String?, val paragraphs: List<String>, val gate: String? = null, val picture: String? = null,
+    val aozora: String? = null,
 ) {
-    val length = paragraphs.sumOf { it.length }
+    val length = aozora?.length ?: paragraphs.sumOf { it.length }
 
-    fun toDoc(url: String) = Doc.fromText("", cleanTitle(title), url.ifEmpty { null }, site).copy(
-        paragraphs = paragraphs,
-        picture = picture ?: News.pictures[url]?.takeIf { it.isNotEmpty() },
-    )
+    fun toDoc(url: String): Doc {
+        if (aozora != null) {
+            // The author is given (not guessed from the first line, which may be a chapter number).
+            return bookFromBytes(aozora.toByteArray(), title, author = site ?: "")
+                .copy(url = url.ifEmpty { null }, site = site?.ifEmpty { null } ?: "aozora.gr.jp")
+        }
+        return Doc.fromText("", cleanTitle(title), url.ifEmpty { null }, site).copy(
+            paragraphs = paragraphs.flatMap { Doc.splitLong(it) },
+            picture = picture ?: News.pictures[url]?.takeIf { it.isNotEmpty() },
+        )
+    }
 }
 
 /** "記事の見出し | NHKニュース | 社会" → "記事の見出し". */
@@ -140,6 +150,9 @@ private fun parse(json: String?): Extracted? {
     val o = JSONObject(inner)
     if (!o.isNull("gate")) return Extracted("", null, emptyList(), o.getString("gate"))
     if (!o.optBoolean("ok")) return null
+    if (o.has("aozora") && !o.isNull("aozora")) {
+        return Extracted(o.optString("title").trim(), o.optString("author").trim(), emptyList(), aozora = o.getString("aozora"))
+    }
     val paras = o.getJSONArray("paras")
     return Extracted(
         o.optString("title").trim(),
@@ -171,6 +184,42 @@ private val EXTRACT_JS = """
       return JSON.stringify({ ok: false, gate: 'NHK ONE asks you to choose a profile first. Pick one, or tap ' +
         '「プロファイルなしではじめる」 (start without a profile). When the story shows, tap Read.' });
     }
+    // An Aozora Bunko (青空文庫) story page: its text with the author's readings, lines
+    // and headings, in Aozora's own notation, read as a book like the .zip download.
+    var aozora = document.querySelector('.main_text');
+    var aozTitle = document.querySelector('.metadata .title, h1.title');
+    if (aozora && aozTitle) {
+      var KANA = /^[\u3041-\u3096\u30a1-\u30fa\u30fc\u30fb]+$/;
+      var walk = function (n) {
+        var s = '';
+        n.childNodes.forEach(function (c) {
+          if (c.nodeType === 3) { s += c.nodeValue.replace(/[\r\n]+/g, ''); return; }
+          if (c.nodeType !== 1) return;
+          var tag = c.tagName.toLowerCase();
+          if (tag === 'br') { s += '\n'; return; }
+          if (tag === 'rp' || tag === 'rt' || tag === 'script' || tag === 'style') return;
+          if (tag === 'img') { if (/^※/.test(c.getAttribute('alt') || '')) s += '※'; return; }
+          if (tag === 'ruby') {
+            var rt = c.querySelector('rt'), reading = rt ? rt.textContent.trim() : '';
+            var base = walk(c);
+            s += KANA.test(reading) ? '｜' + base + '《' + reading + '》' : base;
+            return;
+          }
+          var inner = walk(c);
+          if (/^h[1-6]$/.test(tag)) { s += '\n' + inner.replace(/\n/g, '').trim() + '［＃見出し］\n'; return; }
+          s += /^(div|p|blockquote|li|dd|dt|tr|table)$/.test(tag) ? '\n' + inner + '\n' : inner;
+        });
+        return s;
+      };
+      var title = aozTitle.textContent.trim();
+      var who = [];
+      document.querySelectorAll('.metadata .author, .metadata .translator').forEach(function (a) {
+        who.push(a.textContent.trim().split('　')[0]); // ワシントン・アーヴィング　Washington Irving
+      });
+      var credits = document.querySelector('.bibliographical_information');
+      var text = title + '\n' + walk(aozora) + '\n' + (credits ? walk(credits) : '');
+      return JSON.stringify({ ok: true, title: title, author: who.join(' · '), aozora: text });
+    }
     var doc = document.cloneNode(true);
     doc.querySelectorAll('rt, rp').forEach(function (e) { e.remove(); });
     var a = new Readability(doc).parse();
@@ -178,16 +227,21 @@ private val EXTRACT_JS = """
     var div = document.createElement('div');
     div.innerHTML = a.content;
     var BLOCKS = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,dd,dt,figcaption,td';
+    // A line break (<br>) ends a paragraph: some pages put a whole story in one block of lines.
+    var LINE = '\u2029';
+    div.querySelectorAll('br').forEach(function (b) { b.replaceWith(LINE); });
     var paras = [];
     div.querySelectorAll(BLOCKS).forEach(function (b) {
       if (b.querySelector(BLOCKS)) return;
-      var t = (b.textContent || '').replace(/\s+/g, ' ').trim();
-      if (t) paras.push(t);
+      (b.textContent || '').split(LINE).forEach(function (line) {
+        var t = line.replace(/\s+/g, ' ').trim();
+        if (t) paras.push(t);
+      });
     });
     var all = (a.textContent || '').replace(/\s+/g, '').length;
     var got = paras.join('').replace(/\s+/g, '').length;
     if (got < all * 0.6) {
-      paras = (a.textContent || '').split(/\n+/).map(function (s) { return s.replace(/\s+/g, ' ').trim(); })
+      paras = (div.textContent || '').split(/[\n\u2029]+/).map(function (s) { return s.replace(/\s+/g, ' ').trim(); })
         .filter(function (s) { return s; });
     }
     var meta = document.querySelector('meta[property="og:image"], meta[name="og:image"], meta[name="twitter:image"]');
