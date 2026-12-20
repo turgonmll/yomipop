@@ -265,6 +265,7 @@ private fun LibraryList(open: (Doc) -> Unit) {
         Hint("Nothing saved yet.\n\nTap + to paste text, open a web page or a .txt file (Aozora Bunko works), " +
             "pick an article in News, or share a link or text from another app to YomiPop.\n\n" +
             "While reading: tap a word to look it up (tap again inside it for a part of it), " +
+            "ふりがな chooses which words get readings, ⋮ colours words by how rare they are, " +
             "‹ › to step through words, ★ to save a word.")
         return
     }

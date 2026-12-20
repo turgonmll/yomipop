@@ -11,7 +11,8 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
 - **Reader**: NHK news (with photos, an All tab, and stories saved for
   offline reading for a week), web pages, pasted text, shared links and
   .txt files (Shift_JIS, EUC-JP and Aozora Bunko markup handled), with furigana
-  on all words, only on less common words, or off. Tap a word to look it up
+  on all words, only on less common words, only on words you have looked up,
+  or off; words can be coloured by how rare they are. Tap a word to look it up
   (tap again inside it for a part: 大統領 → 統領 → 統);
   ‹ › steps through the words of a sentence. Mincho or Gothic font, adjustable
   size and line spacing.
