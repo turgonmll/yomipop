@@ -165,10 +165,9 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
     // Words with readings, block by block: from where you left off onwards first, a few dozen
     // at a time, so a long book opens at once (blocks not done yet show as plain text).
     val words by produceState<List<List<Word>?>?>(null, doc) {
-        fun wordsOf(i: Int): List<Word> {
+        fun wordsOf(i: Int, w: List<Word>): List<Word> {
             val b = blocks[i]
             val p = if (hasTitle) i - 1 else i
-            val w = Engine.furigana.words(b)
             return when {
                 // A chapter number (一, 二…) needs no reading.
                 p in doc.headings && b.all { it in "一二三四五六七八九十百〇0123456789０１２３４５６７８９" } ->
@@ -179,7 +178,8 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
         val out = arrayOfNulls<List<Word>>(blocks.size)
         val from = (doc.position - 3).coerceIn(0, blocks.size)
         for (chunk in ((from until blocks.size) + (0 until from)).chunked(40)) {
-            withContext(Dispatchers.Default) { for (i in chunk) out[i] = wordsOf(i) }
+            val split = Engine.words(chunk.map { blocks[it] })
+            withContext(Dispatchers.Default) { chunk.forEachIndexed { n, i -> out[i] = wordsOf(i, split[n]) } }
             value = out.toList()
         }
         if (blocks.isEmpty()) value = emptyList()
@@ -239,7 +239,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
             ?.let { it.start until it.start + it.result!!.matchedLength.coerceAtLeast(1) }
         selection = Selection(block, index, null)
         scope.launch {
-            val (start, r) = Engine.lookupAt(blocks[block], index, words?.getOrNull(block)?.map { it.start }, shown)
+            val (start, r) = Engine.lookupAt(blocks[block], index, words?.getOrNull(block), shown)
             // "Only words I've tapped": this word's furigana stays on from now on.
             words?.getOrNull(block)?.lastOrNull { it.start <= index }?.let { ReaderPrefs.reveal(context, it.base) }
             if (selection?.block == block && selection?.start == index) selection = Selection(block, start, r)
@@ -250,7 +250,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
     fun select(block: Int, index: Int) {
         selection = Selection(block, index, null)
         scope.launch {
-            val r = Engine.lookup(blocks[block].substring(index))
+            val r = Engine.lookupFrom(blocks[block], index, words?.getOrNull(block).orEmpty())
             if (selection?.block == block && selection?.start == index) selection = Selection(block, index, r)
         }
     }

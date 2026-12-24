@@ -48,9 +48,7 @@ import japreader.reader.Doc
 import japreader.reader.FuriganaParagraph
 import japreader.reader.ReaderPrefs
 import japreader.ui.LookupResults
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Passages (more than a word or phrase) open as a furigana card; words open the dictionary popup. */
 fun isPassage(text: String) =
@@ -66,7 +64,7 @@ fun FuriganaCard(text: String, onClose: () -> Unit, onOpenReader: () -> Unit) {
     val scope = rememberCoroutineScope()
     val paragraphs = remember(text) { Doc.splitParagraphs(text) }
     val words by produceState<List<List<Word>>?>(null, paragraphs) {
-        value = withContext(Dispatchers.Default) { paragraphs.map { Engine.furigana.words(it) } }
+        value = Engine.words(paragraphs)
     }
     var furigana by rememberSaveable { mutableStateOf(true) }
     var block by remember(text) { mutableStateOf(-1) }
@@ -119,7 +117,7 @@ fun FuriganaCard(text: String, onClose: () -> Unit, onOpenReader: () -> Unit) {
                                         val shown = result?.takeIf { block == i }?.let { start until start + it.matchedLength.coerceAtLeast(1) }
                                         block = i; start = index; result = null
                                         scope.launch {
-                                            val (from, r) = Engine.lookupAt(para, index, blockWords.map { it.start }, shown)
+                                            val (from, r) = Engine.lookupAt(para, index, blockWords, shown)
                                             if (block == i && start == index) { start = from; result = r }
                                         }
                                     },

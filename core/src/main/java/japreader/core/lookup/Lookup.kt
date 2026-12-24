@@ -28,9 +28,9 @@ data class TermResult(
  * [kanji]: set when no word matched but the text starts with a kanji, so the app can show
  * that kanji from a kanji dictionary (KANJIDIC) instead of "no match".
  */
-data class LookupResult(val results: List<TermResult>, val kanji: String? = null) {
-    /** Length of the longest match (or of [kanji]): how much text the popup should highlight. */
-    val matchedLength: Int get() = results.maxOfOrNull { it.matchedText.length } ?: kanji?.length ?: 0
+data class LookupResult(val results: List<TermResult>, val kanji: String? = null, private val length: Int? = null) {
+    /** Length of the longest match (or of [kanji], or [length] when set): how much text the popup should highlight. */
+    val matchedLength: Int get() = length ?: results.maxOfOrNull { it.matchedText.length } ?: kanji?.length ?: 0
 }
 
 class Lookup(private val store: TermStore, private val deinflector: Deinflector) {
@@ -125,7 +125,7 @@ class Lookup(private val store: TermStore, private val deinflector: Deinflector)
         val dictionaries = store.dictionaries()
         val priority = dictionaries.associate { it.id to it.priority }
         val sequenced = dictionaries.filter { it.sequenced }.map { it.id }.toSet()
-        val ranks = rankTable(best.map { it.record.row.expression }.distinct())
+        val ranks = FrequencyData.ranks(store, best.map { it.record.row.expression }.distinct())
         val results = best.groupBy { it.record.row.expression to it.record.row.reading }.map { (key, group) ->
             val top = group.minWith(hitOrder)
             TermResult(
@@ -195,22 +195,7 @@ class Lookup(private val store: TermStore, private val deinflector: Deinflector)
     /** Best (lowest) frequency rank per word, from installed frequency dictionaries; words without one are left out. */
     fun frequencyRanks(words: Collection<String>): Map<String, Int> {
         val out = mutableMapOf<String, Int>()
-        for ((key, rank) in rankTable(words)) out[key.first] = minOf(out[key.first] ?: Int.MAX_VALUE, rank)
-        return out
-    }
-
-    /**
-     * Frequency ranks from "freq" metadata, keyed by (expression, reading); reading ""
-     * when the dictionary gives none. Lower is more common.
-     */
-    private fun rankTable(expressions: Collection<String>): Map<Pair<String, String>, Int> {
-        val out = mutableMapOf<Pair<String, String>, Int>()
-        for (meta in store.findTermMeta(expressions)) {
-            if (meta.row.mode != "freq") continue
-            val (reading, value) = FrequencyData.parse(meta.row.dataJson) ?: continue
-            val key = meta.row.expression to (reading ?: "")
-            out[key] = minOf(out[key] ?: Int.MAX_VALUE, value)
-        }
+        for ((key, rank) in FrequencyData.ranks(store, words)) out[key.first] = minOf(out[key.first] ?: Int.MAX_VALUE, rank)
         return out
     }
 

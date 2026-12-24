@@ -65,6 +65,11 @@ class InMemoryTermStore : DictionarySink, TermStore {
         byText[t].orEmpty().filter { visible(it.dictionaryId) }.map { t to it }
     }
 
+    override fun findReadings(expressions: Collection<String>) = expressions.distinct().flatMap { e ->
+        byText[e].orEmpty().filter { visible(it.dictionaryId) && it.row.expression == e }
+            .map { TermReading(e, it.row.reading, it.row.score, infos.getValue(it.dictionaryId).priority, it.row.rules) }
+    }
+
     override fun findTermMeta(expressions: Collection<String>) = expressions.distinct().flatMap { e ->
         metas[e].orEmpty().filter { visible(it.dictionaryId) }
     }

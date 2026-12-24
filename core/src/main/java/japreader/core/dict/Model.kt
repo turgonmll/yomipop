@@ -39,6 +39,9 @@ data class TermRow(
 /** A term row as stored, with its database id and dictionary. */
 data class TermRecord(val id: Long, val dictionaryId: Long, val row: TermRow)
 
+/** Only how a term is read, without its definitions. [priority]: its dictionary's place in the list. */
+data class TermReading(val expression: String, val reading: String, val score: Int, val priority: Int, val rules: List<String> = emptyList())
+
 /** Term metadata: frequency rank, pitch accent or IPA, as raw JSON. */
 data class TermMetaRow(val expression: String, val mode: String, val dataJson: String)
 

@@ -1,0 +1,166 @@
+package japreader.core.furigana
+
+import japreader.core.deinflect.Deinflector
+import japreader.core.dict.TermReading
+import japreader.core.dict.TermStore
+import japreader.core.lookup.FrequencyData
+import japreader.core.lookup.LookupResult
+import japreader.core.lookup.TermResult
+import japreader.core.text.JapaneseText
+
+/**
+ * Makes the furigana and the dictionary popup agree. The tokenizer has its own word
+ * list: it splits words the dictionaries know whole (一|人 → いちにん) and gives some a
+ * reading the dictionaries lack or list as the rare one (日本 → にっぽん).
+ */
+class DictionaryReadings(private val store: TermStore, private val deinflector: Deinflector) {
+
+    /** The words of several paragraphs with their readings checked against the dictionaries (one query for all). */
+    fun correct(paragraphs: List<List<Word>>): List<List<Word>> {
+        val texts = HashSet<String>()
+        for (words in paragraphs) for (i in words.indices) for (j in i..lastOf(words, i)) {
+            if (mayCorrect(words, i, j)) texts += textOf(words, i, j)
+        }
+        if (texts.isEmpty()) return paragraphs
+        val readings = store.findReadings(texts).filter { it.reading.isNotEmpty() }.groupBy { it.expression }
+        if (readings.isEmpty()) return paragraphs
+        // Only words with a choice of readings need frequencies.
+        val ranks = FrequencyData.ranks(store, readings.filterValues { r -> r.distinctBy { it.reading }.size > 1 }.keys, written = true)
+        return paragraphs.map { correct(it, readings, ranks) }
+    }
+
+    private fun correct(
+        words: List<Word>, readings: Map<String, List<TermReading>>, ranks: Map<Pair<String, String>, Int>,
+    ): List<Word> {
+        val out = ArrayList<Word>(words.size)
+        var i = 0
+        while (i < words.size) {
+            // The longest run of words that the dictionaries know as one word.
+            val j = (lastOf(words, i) downTo i).firstOrNull { mayCorrect(words, i, it) && textOf(words, i, it) in readings }
+            if (j == null || i == j && words[i].text == "何") {
+                val w = words[i++]
+                val nan = w.text == "何" && words.getOrNull(i)?.text?.firstOrNull()?.let { it in NAN } == true
+                out += if (nan) w.copy(pieces = listOf(Ruby("何", "なん"))) else w
+                continue
+            }
+            val text = textOf(words, i, j)
+            val shown = words.subList(i, j + 1).map { it.kana }.let { k -> if (null in k) null else k.joinToString("") }
+            val better = choose(text, shown, words.subList(i, j + 1), readings.getValue(text), ranks)
+            if (better == null) for (k in i..j) out += words[k]
+            else out += Word(words[i].start, text, Furigana.align(text, better), if (i == j) words[i].base else text, words[j].pos)
+            i = j + 1
+        }
+        return out
+    }
+
+    /** The reading to show instead of [shown], or null to keep it. */
+    private fun choose(
+        text: String, shown: String?, words: List<Word>, all: List<TermReading>, ranks: Map<Pair<String, String>, Int>,
+    ): String? {
+        val last = words.last().pos
+        // 向う as a noun is むこう: the verb むかう is another word.
+        val entries = if (last.startsWith("動詞") || last.startsWith("形容詞")) all else all.filter { it.rules.isEmpty() }
+        if (entries.isEmpty()) return null
+        fun rank(reading: String) = ranks[text to reading] ?: Int.MAX_VALUE
+        val best = entries.minWith(compareBy({ rank(it.reading) }, { it.priority }, { -it.score })).reading
+        val bestKana = JapaneseText.katakanaToHiragana(best)
+        if (bestKana == shown) return null
+        // One kanji alone depends on the sentence (人 ひと, じん, にん), which the tokenizer looks at.
+        if (shown != null && text.codePointCount(0, text.length) < 2 || text in KEEP) return null
+        val name = words.any { it.pos.startsWith(PROPER_NOUN) }
+        // A place or company the dictionaries read differently is probably another name.
+        if (entries.none { JapaneseText.katakanaToHiragana(it.reading) == shown }) return if (name) null else bestKana
+        // Both readings are in the dictionaries: the more common one.
+        if (!last.startsWith("名詞") && !last.startsWith("副詞")) return null
+        val shownRank = entries.filter { JapaneseText.katakanaToHiragana(it.reading) == shown }.minOf { rank(it.reading) }
+        return bestKana.takeIf { rank(best) != Int.MAX_VALUE && rank(best) < shownRank }
+    }
+
+    private fun lastOf(words: List<Word>, i: Int) = minOf(i + MAX_WORDS, words.size) - 1
+
+    private fun textOf(words: List<Word>, i: Int, j: Int) =
+        if (i == j) words[i].text else buildString { for (k in i..j) append(words[k].text) }
+
+    /** Whether words [i]..[j] may be read as one dictionary word. */
+    private fun mayCorrect(words: List<Word>, i: Int, j: Int): Boolean {
+        val run = words.subList(i, j + 1)
+        if (run.sumOf { it.text.length } > MAX_LENGTH || run.none { JapaneseText.containsKanji(it.text) }) return false
+        if (run.any { w -> w.pos.startsWith(PERSON) || w.pos.startsWith("記号") || w.text.any { it.isWhitespace() || it in '0'..'9' || it in '０'..'９' } }) return false
+        // Inside a longer number: 二十|一日 is not ついたち.
+        if (run.first().pos.startsWith(NUMBER) && i > 0 && (words[i - 1].pos.startsWith(NUMBER) || words[i - 1].text.last().isDigit())) return false
+        val last = run.last().pos
+        if (i == j) {
+            // Conjugated words, and endings like 〜人 and 〜月, are read by the tokenizer's rules.
+            return NOT_ALONE.none { last.startsWith(it) }
+        }
+        // 今日|は is きょうは, not the greeting こんにちは; 二|十 is にじゅう, not はたち.
+        return !last.startsWith(NUMBER) && NOT_AT_AN_END.none { last.startsWith(it) || run.first().pos.startsWith(it) }
+    }
+
+    /**
+     * [result], a lookup at [start] in the paragraph [words] is from, with the word read as
+     * the furigana shows it first (人気: にんき before ひとけ).
+     */
+    fun agree(result: LookupResult, words: List<Word>, start: Int): LookupResult {
+        if (result.results.size < 2) return result
+        val forms = HashMap<Int, Set<String>?>()
+        fun agrees(r: TermResult): Boolean {
+            val length = r.matchedText.length
+            val f = forms.getOrPut(length) { kanaBetween(words, start, start + length)?.let { k -> deinflector.deinflect(k).mapTo(HashSet()) { it.text } } }
+            return if (f == null) !cutsReading(words, start + length) else JapaneseText.katakanaToHiragana(r.reading.ifEmpty { r.expression }) in f
+        }
+        // It takes in a particle (今日は), or stops in the middle of a word's reading (今|日本).
+        fun badEnd(r: TermResult): Boolean {
+            val end = start + r.matchedText.length
+            return words.any { it.start > start && it.start + it.text.length == end && it.pos.startsWith("助詞") } || cutsReading(words, end)
+        }
+        val good = result.results.associateWith(::agrees)
+        // Longer matches stay first, except one with a bad end that is read differently.
+        val sorted = result.results.sortedWith(
+            compareBy({ if (!good.getValue(it) && badEnd(it)) 1 else 0 }, { -it.matchedText.length }, { if (good.getValue(it)) 0 else 1 }),
+        )
+        return if (sorted == result.results) result else result.copy(results = sorted, length = sorted.first().matchedText.length)
+    }
+
+    private fun cutsReading(words: List<Word>, at: Int) = words.any { w ->
+        var from = w.start
+        w.pieces.any { p -> val s = from; from += p.text.length; p.reading != null && at > s && at < from }
+    }
+
+    /** The reading shown over [from] until [to], or null when they cut through a reading. */
+    private fun kanaBetween(words: List<Word>, from: Int, to: Int): String? {
+        val out = StringBuilder()
+        for (w in words) {
+            var at = w.start
+            for (p in w.pieces) {
+                val end = at + p.text.length
+                if (at < to && end > from) {
+                    if (at >= from && end <= to) out.append(p.kana ?: return null)
+                    else if (p.reading != null) return null
+                    else {
+                        val part = p.text.substring(maxOf(from, at) - at, minOf(to, end) - at)
+                        if (JapaneseText.containsKanji(part)) return null
+                        out.append(JapaneseText.katakanaToHiragana(part))
+                    }
+                }
+                at = end
+            }
+        }
+        return out.toString().ifEmpty { null }
+    }
+
+    private companion object {
+        /** The longest run of the tokenizer's words, and of characters, looked for as one dictionary word. */
+        const val MAX_WORDS = 5
+        const val MAX_LENGTH = 10
+        const val NUMBER = "名詞,数"
+        const val PROPER_NOUN = "名詞,固有名詞"
+        const val PERSON = "名詞,固有名詞,人名"
+        val NOT_ALONE = listOf("動詞", "形容詞", "助動詞", "助詞", "接頭詞", "名詞,接尾", "名詞,非自立", NUMBER)
+        val NOT_AT_AN_END = listOf("助詞", "助動詞", "動詞,接尾")
+        /** そのた and そのご: the JPDB list counts these only as そのほか and そのあと. */
+        val KEEP = setOf("その他", "その後")
+        /** 何 is なん before these (何と, 何の, 何で, 何だ), else なに. */
+        const val NAN = "とのでだて"
+    }
+}

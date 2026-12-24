@@ -21,6 +21,9 @@ interface TermStore {
     /** Terms whose expression or reading equals one of [texts]; pairs of (matched text, record). */
     fun findTerms(texts: Collection<String>): List<Pair<String, TermRecord>>
 
+    /** The readings of terms written exactly as one of [expressions]; much quicker than [findTerms]. */
+    fun findReadings(expressions: Collection<String>): List<TermReading>
+
     /** Metadata (frequency, pitch) for these expressions. */
     fun findTermMeta(expressions: Collection<String>): List<TermMetaRecord>
 

@@ -7,7 +7,9 @@ import japreader.core.deinflect.Deinflector
 import japreader.core.dict.DictionaryInfo
 import japreader.core.dict.SqliteTermStore
 import japreader.core.dict.YomitanImporter
+import japreader.core.furigana.DictionaryReadings
 import japreader.core.furigana.Furigana
+import japreader.core.furigana.Word
 import japreader.core.lookup.Lookup
 import japreader.core.lookup.LookupResult
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +68,15 @@ object Engine {
     /** Word splitter for YomiPop; loading its dictionary takes about a second. */
     val furigana: Furigana by lazy { Furigana() }
 
+    private val readings: DictionaryReadings by lazy { DictionaryReadings(store, deinflector) }
+
+    /** Paragraphs split into words, with readings that agree with the installed dictionaries. */
+    suspend fun words(paragraphs: List<String>): List<List<Word>> = withContext(Dispatchers.Default) {
+        val words = paragraphs.map { furigana.words(it) }
+        // A dictionary problem must not leave the page without furigana.
+        runCatching { withContext(Dispatchers.IO) { readings.correct(words) } }.getOrDefault(words)
+    }
+
     private val _dictionaries = MutableStateFlow<List<DictionaryInfo>>(emptyList())
     val dictionaries: StateFlow<List<DictionaryInfo>> = _dictionaries
 
@@ -83,15 +94,20 @@ object Engine {
 
     suspend fun lookup(text: String): LookupResult = withContext(Dispatchers.IO) { lookup.lookup(text) }
 
+    /** The word starting at [index] of [text], the reading shown in [words] first. */
+    suspend fun lookupFrom(text: String, index: Int, words: List<Word>): LookupResult =
+        withContext(Dispatchers.IO) { readings.agree(lookup.lookup(text.substring(index)), words, index) }
+
     /**
      * The word a tap at [index] of [text] lands in (see Lookup.lookupTap): where it starts,
-     * and the result. [wordStarts]: the tokenizer's word starts, if already known.
+     * and the result. [words]: the text's words as shown, if already known; the reading they show comes first.
      * [current]: the part shown now, so a second tap inside it narrows the lookup.
      */
-    suspend fun lookupAt(text: String, index: Int, wordStarts: List<Int>? = null, current: IntRange? = null): Pair<Int, LookupResult> =
+    suspend fun lookupAt(text: String, index: Int, words: List<Word>? = null, current: IntRange? = null): Pair<Int, LookupResult> =
         withContext(Dispatchers.IO) {
-            val starts = wordStarts ?: runCatching { furigana.words(text).map { it.start } }.getOrDefault(emptyList())
-            lookup.lookupTap(text, index, starts, current)
+            val w = words ?: runCatching { furigana.words(text) }.getOrDefault(emptyList())
+            val (start, result) = lookup.lookupTap(text, index, w.map { it.start }, current)
+            start to if (words == null) result else readings.agree(result, words, start)
         }
 
     /** KANJIDIC entries for the kanji in [text], in text order (empty without a kanji dictionary). */

@@ -39,6 +39,9 @@ class SqliteTermStoreTest {
         assertEquals("日本語", lookup.lookup("日本語を勉強").results.first().expression)
         assertEquals("コーヒー", lookup.lookup("コーヒー").results.first().reading)
 
+        assertTrue(store.findReadings(listOf("人気")).map { it.reading }.containsAll(listOf("にんき", "ひとけ")))
+        assertTrue("v5" in store.findReadings(listOf("向う")).first { it.reading == "むかう" }.rules)
+
         // Disabling the dictionary hides it from lookups; deleting removes it.
         store.setEnabled(id, false)
         assertEquals(0, lookup.lookup("食べる").results.size)

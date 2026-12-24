@@ -4,13 +4,21 @@ import com.atilika.kuromoji.ipadic.Tokenizer
 import japreader.core.text.JapaneseText
 
 /** A run of text with an optional reading (hiragana) to show above it. */
-data class Ruby(val text: String, val reading: String?)
+data class Ruby(val text: String, val reading: String?) {
+    /** How it is read, in hiragana; null for kanji without a reading. */
+    val kana: String? get() = reading?.let(JapaneseText::katakanaToHiragana)
+        ?: if (JapaneseText.containsKanji(text)) null else JapaneseText.katakanaToHiragana(text)
+}
 
 /**
  * One word as the tokenizer split it: where it starts in the paragraph, its ruby
  * pieces, and its dictionary form (食べ → 食べる), used to look up how common it is.
+ * [pos]: the tokenizer's word class, from general to specific ("名詞,固有名詞,人名,姓").
  */
-data class Word(val start: Int, val text: String, val pieces: List<Ruby>, val base: String = text)
+data class Word(val start: Int, val text: String, val pieces: List<Ruby>, val base: String = text, val pos: String = "") {
+    /** The whole word in hiragana; null when part of it has no known reading. */
+    val kana: String? get() = pieces.map { it.kana ?: return null }.joinToString("")
+}
 
 /**
  * Splits Japanese text into words and puts readings over the kanji parts only
@@ -32,13 +40,17 @@ class Furigana {
             val surface = text.substring(start, (start + token.surface.length).coerceAtMost(text.length))
             val reading = token.reading.takeIf { it != "*" && it.isNotEmpty() }
             val base = token.baseForm?.takeIf { it != "*" && it.isNotEmpty() } ?: surface
-            out += Word(start, surface, align(surface, reading?.let(JapaneseText::katakanaToHiragana)), base)
+            out += Word(start, surface, align(surface, reading?.let(JapaneseText::katakanaToHiragana)), base, pos(token))
             pos = start + surface.length
         }
         return out
     }
 
     companion object {
+        private fun pos(t: com.atilika.kuromoji.ipadic.Token) =
+            listOf(t.partOfSpeechLevel1, t.partOfSpeechLevel2, t.partOfSpeechLevel3, t.partOfSpeechLevel4)
+                .filter { it != null && it != "*" }.joinToString(",")
+
         private fun toFullWidthDigits(text: String) =
             String(CharArray(text.length) { val c = text[it]; if (c in '0'..'9') c + ('０' - '0') else c })
 

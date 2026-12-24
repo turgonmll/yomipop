@@ -240,6 +240,16 @@ class SqliteTermStore(context: Context, name: String = "dictionaries.db") : Dict
         return out
     }
 
+    override fun findReadings(expressions: Collection<String>): List<TermReading> = buildList {
+        for (chunk in expressions.distinct().chunked(MAX_PARAMS)) {
+            val sql = """SELECT t.expression, t.reading, t.score, d.priority, t.rules FROM terms t JOIN dictionaries d ON d.id = t.dict_id
+                WHERE d.enabled = 1 AND d.committed = 1 AND t.expression IN (${chunk.joinToString(",") { "?" }})"""
+            db.rawQuery(sql, chunk.toTypedArray()).use { c ->
+                while (c.moveToNext()) add(TermReading(c.getString(0), c.getString(1), c.getInt(2), c.getInt(3), c.getString(4).split(' ').filter { it.isNotEmpty() }))
+            }
+        }
+    }
+
     override fun findTermMeta(expressions: Collection<String>): List<TermMetaRecord> = buildList {
         for (chunk in expressions.distinct().chunked(MAX_PARAMS)) {
             val sql = """SELECT m.* FROM term_meta m JOIN dictionaries d ON d.id = m.dict_id

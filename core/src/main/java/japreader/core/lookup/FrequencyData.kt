@@ -1,5 +1,6 @@
 package japreader.core.lookup
 
+import japreader.core.dict.TermStore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +13,22 @@ import kotlinx.serialization.json.doubleOrNull
  * {"reading": "...", "frequency": ...}.
  */
 object FrequencyData {
+    /**
+     * Frequency ranks from "freq" metadata, keyed by (expression, reading); reading ""
+     * when the dictionary gives none. Lower is more common. [written]: leave out how common
+     * the word is in kana (JPDB marks those ranks ㋕), which says nothing about its kanji.
+     */
+    fun ranks(store: TermStore, expressions: Collection<String>, written: Boolean = false): Map<Pair<String, String>, Int> {
+        val out = mutableMapOf<Pair<String, String>, Int>()
+        for (meta in store.findTermMeta(expressions)) {
+            if (meta.row.mode != "freq" || written && '㋕' in meta.row.dataJson) continue
+            val (reading, value) = parse(meta.row.dataJson) ?: continue
+            val key = meta.row.expression to (reading ?: "")
+            out[key] = minOf(out[key] ?: Int.MAX_VALUE, value)
+        }
+        return out
+    }
+
     /** Returns (reading or null, numeric value), or null if there is no number. */
     fun parse(dataJson: String): Pair<String?, Int>? = parse(Json.parseToJsonElement(dataJson))
 

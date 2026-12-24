@@ -30,7 +30,9 @@ if [ -f "$KEYS/yomipop-release.p12" ]; then
     VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
     SIGNED=app/build/outputs/YomiPop-$VERSION${VARIANT/release/}.apk
     BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
-    "$BT/apksigner" sign --in "$APK" --out "$SIGNED" \
+    APKSIGNER="$BT/apksigner"
+    [ -f "$APKSIGNER" ] || APKSIGNER="$BT/apksigner.bat"   # Windows (Git Bash)
+    "$APKSIGNER" sign --in "$APK" --out "$SIGNED" \
         --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey \
         --next-signer --ks "$KEYS/yomipop-release.p12" --ks-pass "file:$KEYS/yomipop-release.pass" --ks-key-alias yomipop \
         --lineage "$KEYS/yomipop-release.lineage" --rotation-min-sdk-version 28
