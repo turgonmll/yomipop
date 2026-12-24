@@ -45,7 +45,8 @@ class DictionaryReadings(private val store: TermStore, private val deinflector: 
             }
             val text = textOf(words, i, j)
             val shown = words.subList(i, j + 1).map { it.kana }.let { k -> if (null in k) null else k.joinToString("") }
-            val better = choose(text, shown, words.subList(i, j + 1), readings.getValue(text), ranks)
+            val better = if (i == j && standsAlone(words, i)) alone(words[i], shown, readings.getValue(text), ranks)
+            else choose(text, shown, words.subList(i, j + 1), readings.getValue(text), ranks)
             if (better == null) for (k in i..j) out += words[k]
             else out += Word(words[i].start, text, Furigana.align(text, better), if (i == j) words[i].base else text, words[j].pos)
             i = j + 1
@@ -76,6 +77,37 @@ class DictionaryReadings(private val store: TermStore, private val deinflector: 
         return bestKana.takeIf { rank(best) != Int.MAX_VALUE && rank(best) < shownRank }
     }
 
+    /**
+     * A kanji the tokenizer read as an ending (東京都 と, 笑顔 がお) or with a rare reading,
+     * though it stands alone (都 みやこ, 顔 かお): its reading as a word of its own.
+     */
+    private fun alone(word: Word, shown: String?, entries: List<TermReading>, ranks: Map<Pair<String, String>, Int>): String? {
+        val known = entries.map { JapaneseText.katakanaToHiragana(it.reading) }
+        ALONE[word.text]?.let { return it.takeIf { it in known && it != shown } }
+        if (!word.pos.startsWith(ENDING)) return null
+        val best = entries.minBy { ranks[word.text to it.reading] ?: Int.MAX_VALUE }.reading
+        return JapaneseText.katakanaToHiragana(best).takeIf { (word.text to best) in ranks && it != shown }
+    }
+
+    /** Whether [i] is one kanji with no word before or after it that it could belong to. */
+    private fun standsAlone(words: List<Word>, i: Int): Boolean {
+        val w = words[i]
+        if (w.text.codePointCount(0, w.text.length) != 1 || !JapaneseText.containsKanji(w.text) || w.text == "方") return false
+        if (w.text !in ALONE && !w.pos.startsWith(ENDING) || w.pos.startsWith(PROPER_NOUN)) return false
+        if (w.pos.startsWith("名詞,接尾,人名") || w.pos.startsWith("名詞,接尾,助数詞")) return false
+        if (words.getOrNull(i + 1)?.text?.let { JapaneseText.isKanji(it.codePointAt(0)) } == true) return false
+        val before = words.getOrNull(i - 1) ?: return true
+        return when {
+            before.pos.startsWith("記号") -> before.text.last() in "、。「『（　！？"
+            before.pos.startsWith("助詞") -> before.text != "など"
+            // 裂ける音, but 怒鳴り声.
+            before.pos.startsWith("動詞") -> before.text == before.base
+            // Kana the tokenizer does not know become one "noun", particle included (じぶんの|家, するような|顔).
+            before.pos.startsWith("名詞") -> before.text.length > 1 && before.text.last() in "のとなたいる"
+            else -> listOf("助動詞", "形容詞", "連体詞", "副詞").any { before.pos.startsWith(it) }
+        }
+    }
+
     private fun lastOf(words: List<Word>, i: Int) = minOf(i + MAX_WORDS, words.size) - 1
 
     private fun textOf(words: List<Word>, i: Int, j: Int) =
@@ -91,7 +123,7 @@ class DictionaryReadings(private val store: TermStore, private val deinflector: 
         val last = run.last().pos
         if (i == j) {
             // Conjugated words, and endings like 〜人 and 〜月, are read by the tokenizer's rules.
-            return NOT_ALONE.none { last.startsWith(it) }
+            return standsAlone(words, i) || NOT_ALONE.none { last.startsWith(it) }
         }
         // 今日|は is きょうは, not the greeting こんにちは; 二|十 is にじゅう, not はたち.
         return !last.startsWith(NUMBER) && NOT_AT_AN_END.none { last.startsWith(it) || run.first().pos.startsWith(it) }
@@ -153,6 +185,10 @@ class DictionaryReadings(private val store: TermStore, private val deinflector: 
         /** The longest run of the tokenizer's words, and of characters, looked for as one dictionary word. */
         const val MAX_WORDS = 5
         const val MAX_LENGTH = 10
+        const val ENDING = "名詞,接尾"
+        /** Nouns the tokenizer reads wrongly, or whose reading as an ending is the more common one. */
+        val ALONE = mapOf("都" to "みやこ", "寺" to "てら", "間" to "あいだ", "後" to "あと", "土" to "つち", "他" to "ほか",
+            "獣" to "けもの", "隙" to "すき", "薪" to "まき", "蓮" to "はす")
         const val NUMBER = "名詞,数"
         const val PROPER_NOUN = "名詞,固有名詞"
         const val PERSON = "名詞,固有名詞,人名"
