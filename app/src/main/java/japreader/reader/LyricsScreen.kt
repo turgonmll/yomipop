@@ -1,6 +1,11 @@
 package japreader.reader
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +47,7 @@ import kotlinx.coroutines.launch
 
 /** ☰ → Lyrics: find a song by name or by what is playing; the songs you saved are listed until you search. */
 @Composable
-internal fun LyricsScreen(open: (Doc) -> Unit) {
+internal fun LyricsScreen(open: (Doc) -> Unit, openPage: (String) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -62,8 +67,8 @@ internal fun LyricsScreen(open: (Doc) -> Unit) {
             try {
                 val found = search()
                 Lyrics.results = found
-                if (found.isEmpty()) message = "No lyrics found. Try only the title, or the artist's name written another way " +
-                    "(あいみょん, aimyon).\n\nYou can also copy lyrics from a website and use Library → + → Paste text."
+                if (found.isEmpty()) message = "No lyrics found on LRCLIB. Try only the title, one of the sites above, or the artist's name written another way " +
+                    "(あいみょん, aimyon)."
             } catch (e: CancellationException) {
                 throw e // a newer search took over
             } catch (e: Exception) {
@@ -81,7 +86,7 @@ internal fun LyricsScreen(open: (Doc) -> Unit) {
             message = "No song found. Start one in your music app, then come back and tap again."
             return
         }
-        Lyrics.query = Lyrics.queries(track).first()
+        Lyrics.setPlaying(track)
         find { Lyrics.search(track) }
     }
 
@@ -106,6 +111,15 @@ internal fun LyricsScreen(open: (Doc) -> Unit) {
             Icon(Icons.Outlined.PlayArrow, null)
             Text("Song playing now", Modifier.padding(start = 6.dp))
         }
+        if (Lyrics.query.isNotBlank()) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Title on:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            for (site in Lyrics.SITES) TextButton(onClick = { focus.clearFocus(); openPage(site.searchUrl(Lyrics.siteWords())) }) {
+                Text(site.name, textDecoration = TextDecoration.Underline)
+            }
+        }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
         val results = Lyrics.results
         when {
@@ -128,7 +142,7 @@ internal fun LyricsScreen(open: (Doc) -> Unit) {
             saved.isEmpty() -> Hint("Search for a song to read its lyrics with furigana; tap a word to look it up. " +
                 "Tap Save on a song to keep it here, also without a connection.\n\n" +
                 "Lyrics come from LRCLIB, where users add them, so some have mistakes or are missing. " +
-                "Your search words are sent there.")
+                "Your search words are sent there. After typing a title you can also open it on Uta-Net or J-Lyric.")
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(saved, key = { it.id }) { doc ->
                     ListDivider()

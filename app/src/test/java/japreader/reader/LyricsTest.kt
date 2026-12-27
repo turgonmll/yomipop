@@ -27,4 +27,12 @@ class LyricsTest {
     )
 
     @Test fun timesAreRemoved() = assertEquals("一行目\n\n二行目", Lyrics.withoutTimes("[00:01.20] 一行目\n[00:03.00]\n[00:04.10][00:20.10]二行目"))
+
+    @Test fun sitesAreSearchedByTitle() {
+        Lyrics.setPlaying(Lyrics.Track("青い空", "山田花子", 0))
+        assertEquals("青い空", Lyrics.siteWords())
+        Lyrics.query = "赤い空 "
+        assertEquals("赤い空", Lyrics.siteWords())
+        assertEquals(true, Lyrics.SITES.first().searchUrl("空").endsWith("Keyword=%E7%A9%BA"))
+    }
 }

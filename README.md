@@ -34,6 +34,7 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
 - **Lyrics**: search for a song by title or artist, or take the one playing in
   your music app, and read it with furigana; saved songs open offline. The text
   comes from [LRCLIB](https://lrclib.net), whose users add it; none is included.
+  One tap opens the title on Uta-Net or J-Lyric in the built-in browser.
 - **Words**: ▶ says a word with the phone's own text-to-speech; ★ saves a word with the sentence you found it in; review them as
   flashcards (spaced: 1, 3, 7, 14, 30, 90 days), or export a tab-separated
   file that Anki (File → Import) or a spreadsheet can open.

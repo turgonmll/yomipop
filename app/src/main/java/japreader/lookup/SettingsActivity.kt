@@ -352,7 +352,8 @@ private fun HelpScreen() {
         HelpItem(
             "Lyrics",
             "☰ → Lyrics finds a song by title or artist, or the song playing in your music app (needs notification access, " +
-                "which you turn on yourself). It opens with furigana; Save keeps it on the Lyrics page.",
+                "which you turn on yourself). It opens with furigana; Save keeps it on the Lyrics page. " +
+                "Title on: opens the song's title on Uta-Net or J-Lyric, as those sites show it.",
         )
         HelpItem("Auto-popup on copy", "Optional: copied Japanese opens the popup by itself. Set it up in Settings.")
         HelpItem(

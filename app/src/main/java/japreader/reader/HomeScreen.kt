@@ -107,7 +107,7 @@ internal val SECTIONS = listOf(
 @Composable
 internal fun HomeScreen(
     section: androidx.compose.runtime.MutableState<Int>, open: (Doc) -> Unit, openUrl: (String) -> Unit, paste: () -> Unit,
-    browse: () -> Unit, review: () -> Unit,
+    browse: () -> Unit, openPage: (String) -> Unit, review: () -> Unit,
 ) {
     var tab by section
     // Library's shelves: 0 Books, 1 Web (saved pages), 2 Texts (pasted text, .txt files), 3 News (saved stories).
@@ -240,7 +240,7 @@ internal fun HomeScreen(
                     }
                     2 -> SearchScreen()
                     3 -> WordsScreen()
-                    else -> LyricsScreen(open)
+                    else -> LyricsScreen(open, openPage)
                 }
             }
         }

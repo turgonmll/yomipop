@@ -210,6 +210,7 @@ private fun Screen(
             openUrl = { stack += Screen.Load(it) },
             paste = { stack += Screen.Paste() },
             browse = { stack += Screen.Web(BROWSE_HOME) },
+            openPage = { stack += Screen.Web(it) },
             review = { stack += Screen.Review },
         )
         is Screen.Paste -> PasteScreen(onBack = back, onRead = { replaceTop(Screen.Read(Library.save(it))) })

@@ -27,6 +27,29 @@ internal object Lyrics {
     var query by mutableStateOf("")
     var results by mutableStateOf<List<Song>?>(null)
 
+    /**
+     * Japanese lyrics sites, opened at their own search page in the in-app browser. The app never
+     * takes lyrics from them by itself: Uta-Net's terms forbid scraping and copying.
+     * [search] + the song's title is the site's own search address.
+     */
+    class Site(val name: String, private val search: String) {
+        fun searchUrl(title: String) = search + URLEncoder.encode(title, "UTF-8")
+    }
+    val SITES = listOf(
+        Site("Uta-Net", "https://www.uta-net.com/search/?Aselect=2&Bselect=3&Keyword="),
+        Site("J-Lyric", "https://j-lyric.net/search.php?ct=2&kt="),
+    )
+
+    /** The playing song's search words and its title alone: the sites search by title. */
+    private var playing: Pair<String, String>? = null
+    fun setPlaying(track: Track) {
+        val q = queries(track)
+        query = q.first()
+        playing = q.first() to q.last()
+    }
+    /** What to search the sites for: the title, if [query] is still the playing song's. */
+    fun siteWords(): String = query.trim().let { q -> playing?.takeIf { it.first == q }?.second ?: q }
+
     private const val SONG_URL = "https://lrclib.net/api/get/"
     fun isLyrics(url: String) = url.startsWith(SONG_URL)
 
