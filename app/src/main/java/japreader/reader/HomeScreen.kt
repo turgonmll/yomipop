@@ -242,11 +242,14 @@ private fun subtitle(tab: Int, feedIndex: Int, shelf: Int): String = when (tab) 
             0 -> if (n == 0) "your books and easy reads" else "$n ${if (n == 1) "book" else "books"} · easy reads below"
             1 -> if (n == 0) "web pages and articles you save" else "$n saved · newest first"
             2 -> if (n == 0) "pasted text and .txt files" else "$n ${if (n == 1) "text" else "texts"} · newest first"
-            else -> if (n == 0) "NHK stories you save" else "$n saved · newest first"
+            else -> if (n == 0) "news stories you save" else "$n saved · newest first"
         }
     }
     // NewsStore keeps stories offline for a week; they are not in the library.
-    1 -> "NHK · ${News.tabs[feedIndex].name} · newest first" +
+    1 -> (when (val feed = News.tabs[feedIndex.coerceIn(0, News.tabs.lastIndex)]) {
+        News.all -> "NHK and BBC"
+        else -> if (feed.url == Bbc.FEED) "BBC News Japan" else "NHK · ${feed.name}"
+    }) + " · newest first" +
         NewsStore.saved.size.let { if (it > 0) " · $it kept offline for a week" else "" }
     2 -> "dictionary search"
     else -> japreader.WordList.words.collectAsState().value.size.let { if (it == 0) "saved with ★" else "$it saved with ★" }
@@ -296,12 +299,12 @@ internal val SHELVES = listOf("Books", "Web", "Texts", "News")
 /**
  * Which shelf a library text is on: 0 Books (Aozora stories, bundled or downloaded),
  * 1 Web (pages and articles you saved), 2 Texts (pasted text, .txt files, shared text),
- * 3 News (NHK stories you saved; the feed's week-long offline copies are not in the library).
+ * 3 News (NHK and BBC stories you saved; the feed's week-long offline copies are not in the library).
  */
 internal fun shelfOf(doc: Doc) = when {
     doc.url == null -> 2
     doc.book -> 0
-    isNhk(doc.url) -> 3
+    isNhk(doc.url) || Bbc.isStory(doc.url) -> 3
     else -> 1
 }
 
@@ -336,7 +339,7 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
     Column {
         if (shelf != 0 && list.isEmpty()) {
             if (shelf == 1) TextButton(onClick = browse, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Browse the web") }
-            if (shelf == 3) TextButton(onClick = openNews, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Today's news (NHK)") }
+            if (shelf == 3) TextButton(onClick = openNews, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Today's news") }
             Hint(
                 (when (shelf) {
                     1 -> "Nothing saved yet.\n\nBrowse the web and tap Read on a page, then tap Save."
@@ -356,7 +359,7 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
                 TextButton(onClick = browse, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Browse the web") }
             }
             if (shelf == 3) item(key = "feed") {
-                TextButton(onClick = openNews, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Today's news (NHK)") }
+                TextButton(onClick = openNews, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Today's news") }
             }
             // The book or text you were reading, unless finished.
             val current = if (shelf == 0 || shelf == 2) list.filter { it.lastRead > 0 && (it.position > 0 || it.offset > 0f) && percentRead(it) <= 95 }.maxByOrNull { it.lastRead } else null
@@ -542,7 +545,8 @@ private fun NewsList(feedIndex: Int, onFeed: (Int) -> Unit, refreshRequests: Int
                             Spacer(Modifier.weight(1f))
                             item.published?.let {
                                 Text(
-                                    ago(it),
+                                    // All mixes the sources: say which stories are BBC's.
+                                    (if (feed == News.all && Bbc.isStory(item.link)) "BBC · " else "") + ago(it),
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 4.dp),

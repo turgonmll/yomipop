@@ -342,7 +342,7 @@ private fun HelpScreen() {
             "Books",
             "Books (top bar): Aozora stories you downloaded and easy stories that come with the app. " +
                 "Web: pages and articles you saved. Texts: pasted text and .txt files. " +
-                "News: NHK stories you saved (the news feed in ☰ → News keeps stories offline for a week by itself). " +
+                "News: NHK and BBC stories you saved (the news feed in ☰ → News keeps stories offline for a week by itself). " +
                 "\"Continue reading\" takes you back to where you stopped; long-press a book to delete it. " +
                 "Aozora stories show the author's own readings as furigana, and ⋮ → Chapters jumps to a chapter. " +
                 "Each text shows a JLPT level and its share of N5–N4 words (from the JLPT word lists).",

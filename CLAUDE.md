@@ -16,7 +16,8 @@ Gradle wrapper; `./install.sh` builds and installs on the user's phone over adb
 - Testing on the phone: don't tap or type on it over adb without asking.
   Screenshots and `am start` intents are fine.
 - No ads, analytics or network calls beyond what the user triggers. Exception,
-  the user's wish 2026-12-18: opening the app saves NHK stories for a week, on
+  the user's wish 2026-12-18: opening the app saves NHK stories (and, added at
+  the user's wish 2026-12-27, BBC News Japan's) for a week, on
   any connection by default (user's choice; "Only on Wi-Fi" is an option)
   (NewsStore/NewsPrefetcher; switches in Settings), through the same WebView
   and the user's own sign-in, one story at a time.

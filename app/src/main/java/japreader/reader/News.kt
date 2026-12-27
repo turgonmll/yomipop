@@ -12,7 +12,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * NHK's public RSS headline feeds. Fetched when you open the app (for [NewsStore]),
+ * Public RSS headline feeds: NHK's and BBC News Japan's. Fetched when you open the app (for [NewsStore]),
  * open News, or tap refresh.
  */
 object News {
@@ -23,7 +23,8 @@ object News {
     val feeds = listOf(
         "主要" to 0, "社会" to 1, "暮らし" to 2, "科学・文化" to 3,
         "政治" to 4, "経済" to 5, "国際" to 6, "スポーツ" to 7,
-    ).map { (name, n) -> Feed(name, "https://www.nhk.or.jp/rss/news/cat$n.xml") }
+    ).map { (name, n) -> Feed(name, "https://www.nhk.or.jp/rss/news/cat$n.xml") } +
+        Feed("BBC", Bbc.FEED)
 
     val all = Feed("All", null)
     /** What the News tabs show: All first. */
@@ -140,7 +141,7 @@ object News {
             val conn = japreader.openHttp(url)
             try {
                 if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
-                conn.inputStream.use { parse(it) }.also { cache[feed] = it; NewsStore.saveFeed(feed, it) }
+                conn.inputStream.use { parse(it) }.let { if (url == Bbc.FEED) Bbc.stories(it) else it }.also { cache[feed] = it; NewsStore.saveFeed(feed, it) }
             } finally {
                 conn.disconnect()
             }

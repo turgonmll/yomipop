@@ -155,9 +155,9 @@ fun SettingsScreen(resumes: Int) {
             Column(Modifier.weight(1f)) {
                 Text("Save news for offline", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "When you open the app, NHK's stories are downloaded in the background, " +
+                    "When you open the app, stories from NHK and BBC News Japan are downloaded in the background, " +
                         "so they open at once and without a connection. Kept for a week. " +
-                        "Stories need your NHK ONE sign-in (News: open a story once).",
+                        "NHK stories need your NHK ONE sign-in (News: open a story once).",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

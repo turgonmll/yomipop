@@ -71,7 +71,7 @@ object NewsStore {
             File(d, "stories").listFiles().orEmpty().forEach { f ->
                 val o = runCatching { JSONObject(f.readText()) }.getOrNull()
                 val time = o?.optLong("saved") ?: 0
-                val cut = o != null && runCatching { isCut(Library.fromJson(o.getJSONObject("doc"))) }.getOrDefault(true)
+                val cut = o != null && runCatching { needsSignIn(Library.fromJson(o.getJSONObject("doc"))) }.getOrDefault(true)
                 if (o == null || time < cutoff || cut) f.delete() else found[o.getString("link")] = time
             }
             withContext(Dispatchers.Main) { saved.putAll(found) }
@@ -87,7 +87,7 @@ object NewsStore {
             val o = JSONObject(f.readText())
             if (o.getLong("saved") < System.currentTimeMillis() - KEEP_MS) null
             else Library.fromJson(o.getJSONObject("doc")).copy(saved = false)
-        }.getOrNull()?.takeIf { !isCut(it) }
+        }.getOrNull()?.takeIf { !needsSignIn(it) }
             ?: null.also { f.delete(); withContext(Dispatchers.Main) { saved.remove(link) } }
     }
 
@@ -97,8 +97,11 @@ object NewsStore {
      */
     fun isCut(doc: Doc): Boolean = doc.paragraphs.lastOrNull().orEmpty().trimEnd().let { it.endsWith("…") || it.endsWith("...") }
 
+    /** An NHK story cut short by the missing sign-in. Other sites' stories may simply end in "…". */
+    fun needsSignIn(doc: Doc): Boolean = isCut(doc) && doc.url?.let(::isNhk) == true
+
     fun put(link: String, doc: Doc) {
-        if (isCut(doc)) return
+        if (needsSignIn(doc)) return
         val now = System.currentTimeMillis()
         saved[link] = now
         val f = storyFile(link) ?: return
@@ -159,10 +162,10 @@ private sealed interface Outcome {
 }
 
 /**
- * While the app is on screen (if [NewsStore.mayRun]; see the loop below): loads every NHK feed, then
+ * While the app is on screen (if [NewsStore.mayRun]; see the loop below): loads every feed, then
  * reads the stories not saved yet, one at a time, in a hidden page the way [LoadScreen]
- * does, and keeps them with [NewsStore]. Stops if NHK ONE asks for a step only you can
- * do (signing in, choosing a profile): the stories then wait until you open them.
+ * does, and keeps them with [NewsStore]. If NHK ONE asks for a step only you can do
+ * (signing in, choosing a profile), the rest of NHK's stories wait until you open them.
  */
 @Composable
 internal fun NewsPrefetcher() {
@@ -181,12 +184,18 @@ internal fun NewsPrefetcher() {
                     NewsStore.lastRun = System.currentTimeMillis()
                     val items = runCatching { News.fetch(News.all) }.getOrNull()
                     if (items == null) NewsStore.lastRun = 0 // try again at the next check
-                    for (item in items.orEmpty().filter { it.link !in NewsStore.saved }.take(MAX_STORIES)) {
+                    // BBC's feed goes back about two weeks: older stories load only when opened.
+                    val oldest = java.time.Instant.now().minusMillis(NewsStore.KEEP_MS)
+                    var skipNhk = false
+                    for (item in items.orEmpty().filter {
+                        it.link !in NewsStore.saved && it.published?.toInstant()?.isBefore(oldest) != true
+                    }.take(MAX_STORIES)) {
+                        if (skipNhk && isNhk(item.link)) continue
                         if (!NewsStore.mayRun(context)) break
                         val done = CompletableDeferred<Outcome>()
                         current = item.link to done
                         val outcome = try { withTimeoutOrNull(40_000) { done.await() } } finally { current = null }
-                        if (outcome == Outcome.NeedsYou) break
+                        if (outcome == Outcome.NeedsYou) skipNhk = true // only NHK asks for this
                         delay(1_000) // gently: one story a second at most
                     }
                 }
@@ -200,8 +209,8 @@ internal fun NewsPrefetcher() {
                 link,
                 onLoaded = { doc ->
                     // Only the start of the story: not signed in to NHK ONE, so the rest
-                    // would be cut too. Stop; they load in full after you sign in.
-                    if (NewsStore.isCut(doc)) { done.complete(Outcome.NeedsYou); return@ArticleLoader }
+                    // would be cut too. Skip them; they load in full after you sign in.
+                    if (NewsStore.needsSignIn(doc)) { done.complete(Outcome.NeedsYou); return@ArticleLoader }
                     NewsStore.put(link, doc)
                     News.pictureFound(link, doc.picture.orEmpty())
                     // The list's thumbnail too, so News looks the same without a connection.
