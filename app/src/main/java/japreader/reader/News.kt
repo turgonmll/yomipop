@@ -16,19 +16,26 @@ import java.time.format.DateTimeFormatter
  * open News, or tap refresh.
  */
 object News {
-    /** [url] null: the "All" feed, every other feed merged. */
+    /** [url] null: several feeds merged ([nhk], [all]). */
     data class Feed(val name: String, val url: String?)
     data class Item(val title: String, val link: String, val published: ZonedDateTime?)
 
-    val feeds = listOf(
+    private val nhkFeeds = listOf(
         "主要" to 0, "社会" to 1, "暮らし" to 2, "科学・文化" to 3,
         "政治" to 4, "経済" to 5, "国際" to 6, "スポーツ" to 7,
-    ).map { (name, n) -> Feed(name, "https://www.nhk.or.jp/rss/news/cat$n.xml") } +
-        Feed("BBC", Bbc.FEED)
+    ).map { (name, n) -> Feed(name, "https://www.nhk.or.jp/rss/news/cat$n.xml") }
+    val bbc = Feed("BBC", Bbc.FEED)
+    /** Every feed that is fetched, from both sources. */
+    val feeds = nhkFeeds + bbc
 
-    val all = Feed("All", null)
-    /** What the News tabs show: All first. */
-    val tabs = listOf(all) + feeds
+    /** NHK's "All" tab: its feeds merged. */
+    val nhk = Feed("All", null)
+    /** Both sources, for saving stories offline ([NewsPrefetcher]); not shown as a list. */
+    val all = Feed("NHK and BBC", null)
+    /** The words under NHK's title: All first. */
+    val nhkTabs = listOf(nhk) + nhkFeeds
+    /** The sources, as tabs next to ☰ (the user's wish 2026-12-27). */
+    val SOURCES = listOf("NHK", "BBC")
 
     /** Links you opened (newest last, at most 500), so the list can dim them. */
     private var visitedPrefs: android.content.SharedPreferences? = null
@@ -134,9 +141,9 @@ object News {
     /** Last result per feed (written on a background thread); [NewsStore] fills it from disk at start. */
     val cache: MutableMap<Feed, List<Item>> = java.util.concurrent.ConcurrentHashMap()
 
-    /** Fetches [feed] ([all]: every feed at once, merged newest first; the feeds that load are enough). */
+    /** Fetches [feed] ([nhk], [all]: their feeds at once, merged newest first; the feeds that load are enough). */
     suspend fun fetch(feed: Feed): List<Item> {
-        val url = feed.url ?: return fetchAll()
+        val url = feed.url ?: return fetchMerged(if (feed == nhk) nhkFeeds else feeds)
         return withContext(Dispatchers.IO) {
             val conn = japreader.openHttp(url)
             try {
@@ -148,14 +155,15 @@ object News {
         }
     }
 
-    private suspend fun fetchAll(): List<Item> = coroutineScope {
+    private suspend fun fetchMerged(feeds: List<Feed>): List<Item> = coroutineScope {
         val results = feeds.map { f -> async { runCatching { fetch(f) } } }.map { it.await() }
         if (results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
-        merged().also { cache[all] = it }
+        cache[nhk] = merged(nhkFeeds)
+        merged(feeds)
     }
 
-    /** Every feed's stories in [cache], each once, newest first. */
-    fun merged(): List<Item> = feeds.flatMap { cache[it].orEmpty() }.distinctBy { it.link }
+    /** The stories of [feeds] in [cache], each once, newest first. */
+    fun merged(feeds: List<Feed> = nhkFeeds): List<Item> = feeds.flatMap { cache[it].orEmpty() }.distinctBy { it.link }
         .sortedByDescending { it.published?.toEpochSecond() ?: 0 }
 
     private fun parse(input: java.io.InputStream): List<Item> {

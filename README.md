@@ -8,7 +8,7 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
   text to YomiPop, use the Quick Settings tile, or (optionally) have a popup
   open whenever you copy Japanese text. Longer passages open as a furigana card
   over the app you are in; tap a word for its meaning.
-- **Reader**: news from NHK and BBC News Japan (with photos, an All tab, and stories saved for
+- **Reader**: news from NHK and BBC News Japan (a tab each, with photos, and stories saved for
   offline reading for a week), any website (a built-in browser with a Read
   button and a list of sites to read; searches go to DuckDuckGo), books
   (15 easy Aozora Bunko stories built in; Aozora .zip downloads open as

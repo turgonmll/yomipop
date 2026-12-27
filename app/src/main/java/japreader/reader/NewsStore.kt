@@ -109,7 +109,7 @@ object NewsStore {
         scope.launch { japreader.writeSafely(f, json.toString()) }
     }
 
-    /** Called after a feed loads: keeps every feed's list (not All, which is made from them). */
+    /** Called after a feed loads: keeps every feed's list (not NHK's All, which is made from them). */
     fun saveFeed(feed: News.Feed, items: List<News.Item>) {
         if (feed.url == null) return
         val d = dir ?: return
@@ -140,7 +140,7 @@ object NewsStore {
             // A list fetched while this was loading is newer: keep it.
             News.cache.putIfAbsent(f, items)
         }
-        News.cache.putIfAbsent(News.all, News.merged())
+        News.cache.putIfAbsent(News.nhk, News.merged())
     }
 
     private fun sha1(s: String) = java.security.MessageDigest.getInstance("SHA-1")

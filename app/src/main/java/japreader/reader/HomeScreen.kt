@@ -113,7 +113,8 @@ internal fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
-    // Index into News.tabs (0 = All).
+    // Index into News.SOURCES (0 NHK, 1 BBC), and into News.nhkTabs (0 = All).
+    var source by rememberSaveable { mutableStateOf(0) }
     var feedIndex by rememberSaveable { mutableStateOf(0) }
     var newsRefresh by remember { mutableStateOf(0) }
     var fileError by remember { mutableStateOf<String?>(null) }
@@ -174,20 +175,12 @@ internal fun HomeScreen(
                         IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Filled.Menu, "Menu") }
                         // The library's shelves as tabs next to ☰ (the user's wish 2026-12-20). News here is
                         // the stories you saved; the live feed (kept offline a week) is ☰ → News.
-                        if (tab == 0) LazyRow(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            val tabs = SHELVES.mapIndexed { i, name -> name to (shelf == i) }
-                            itemsIndexed(tabs) { i, (name, chosen) ->
-                                Text(
-                                    name,
-                                    fontSize = 17.sp,
-                                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                                    textDecoration = if (chosen) androidx.compose.ui.text.style.TextDecoration.Underline else null,
-                                    color = if (chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    modifier = Modifier.clickable { shelf = i }.padding(horizontal = 10.dp, vertical = 12.dp),
-                                )
-                            }
-                        } else Spacer(Modifier.weight(1f))
+                        // The live feed has its sources there the same way.
+                        when (tab) {
+                            0 -> TopTabs(SHELVES, shelf, { shelf = it }, Modifier.weight(1f))
+                            1 -> TopTabs(News.SOURCES, source, { source = it }, Modifier.weight(1f))
+                            else -> Spacer(Modifier.weight(1f))
+                        }
                         when (tab) {
                             0 -> Box {
                                 IconButton(onClick = { addMenu = true }) { Icon(Icons.Filled.Add, "Add a text") }
@@ -220,11 +213,17 @@ internal fun HomeScreen(
         ) { padding ->
             Column(Modifier.padding(padding)) {
                 val dictionaries by Engine.dictionaries.collectAsState()
-                PageTitle(if (tab == 0) SHELVES[shelf] else SECTIONS[tab].title, subtitle(tab, feedIndex, shelf))
+                PageTitle(
+                    when (tab) { 0 -> SHELVES[shelf]; 1 -> if (source == 1) "BBC News Japan" else "NHK News"; else -> SECTIONS[tab].title },
+                    subtitle(tab, source, feedIndex, shelf),
+                )
                 if (dictionaries.isEmpty()) NoDictionaryBanner { openSettings(context, SettingsActivity.TAB_DICTIONARIES) }
                 when (tab) {
                     0 -> LibraryList(open, shelf, browse, openNews = { tab = 1 })
-                    1 -> NewsList(feedIndex, { feedIndex = it }, newsRefresh, openUrl)
+                    1 -> androidx.compose.runtime.key(source) { // each source starts at its newest story
+                        NewsList(if (source == 1) listOf(News.bbc) else News.nhkTabs, if (source == 1) 0 else feedIndex,
+                            { feedIndex = it }, newsRefresh, openUrl)
+                    }
                     2 -> SearchScreen()
                     else -> WordsScreen()
                 }
@@ -235,7 +234,7 @@ internal fun HomeScreen(
 }
 
 @Composable
-private fun subtitle(tab: Int, feedIndex: Int, shelf: Int): String = when (tab) {
+private fun subtitle(tab: Int, source: Int, feedIndex: Int, shelf: Int): String = when (tab) {
     0 -> Library.docs.collectAsState().value.let { docs ->
         val n = docs.count { shelfOf(it) == shelf }
         when (shelf) {
@@ -246,13 +245,28 @@ private fun subtitle(tab: Int, feedIndex: Int, shelf: Int): String = when (tab) 
         }
     }
     // NewsStore keeps stories offline for a week; they are not in the library.
-    1 -> (when (val feed = News.tabs[feedIndex.coerceIn(0, News.tabs.lastIndex)]) {
-        News.all -> "NHK and BBC"
-        else -> if (feed.url == Bbc.FEED) "BBC News Japan" else "NHK · ${feed.name}"
-    }) + " · newest first" +
-        NewsStore.saved.size.let { if (it > 0) " · $it kept offline for a week" else "" }
+    1 -> (if (source == 1) "newest first" else News.nhkTabs[feedIndex.coerceIn(0, News.nhkTabs.lastIndex)].name + " · newest first") +
+        NewsStore.saved.keys.count { if (source == 1) Bbc.isStory(it) else isNhk(it) }.let { if (it > 0) " · $it kept offline for a week" else "" }
     2 -> "dictionary search"
     else -> japreader.WordList.words.collectAsState().value.size.let { if (it == 0) "saved with ★" else "$it saved with ★" }
+}
+
+/** Tabs next to ☰: plain words, the chosen one bold and underlined. */
+@Composable
+private fun TopTabs(names: List<String>, chosen: Int, onChoose: (Int) -> Unit, modifier: Modifier) {
+    LazyRow(modifier, verticalAlignment = Alignment.CenterVertically) {
+        itemsIndexed(names) { i, name ->
+            Text(
+                name,
+                fontSize = 17.sp,
+                fontWeight = if (i == chosen) FontWeight.Bold else FontWeight.Normal,
+                textDecoration = if (i == chosen) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+                color = if (i == chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.clickable { onChoose(i) }.padding(horizontal = 10.dp, vertical = 12.dp),
+            )
+        }
+    }
 }
 
 /** Page heading: big and bold, with a quiet grey line under it. */
@@ -472,10 +486,11 @@ private fun DocRow(doc: Doc, extra: String?, onClick: () -> Unit, onLongClick: (
     }
 }
 
+/** One source's news: [feeds] are its categories (one: no row of categories). */
 @Composable
-private fun NewsList(feedIndex: Int, onFeed: (Int) -> Unit, refreshRequests: Int, openUrl: (String) -> Unit) {
+private fun NewsList(feeds: List<News.Feed>, feedIndex: Int, onFeed: (Int) -> Unit, refreshRequests: Int, openUrl: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    val feed = News.tabs[feedIndex.coerceIn(0, News.tabs.lastIndex)]
+    val feed = feeds[feedIndex.coerceIn(0, feeds.lastIndex)]
     var items by remember(feed) { mutableStateOf(News.cache[feed]) }
     var loading by remember(feed) { mutableStateOf(false) }
     var error by remember(feed) { mutableStateOf<String?>(null) }
@@ -493,11 +508,11 @@ private fun NewsList(feedIndex: Int, onFeed: (Int) -> Unit, refreshRequests: Int
 
     Column {
         // Feeds as plain words: the chosen one bold and underlined.
-        LazyRow(
+        if (feeds.size > 1) LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            itemsIndexed(News.tabs) { i, f ->
+            itemsIndexed(feeds) { i, f ->
                 val chosen = i == feedIndex
                 Column(
                     Modifier.clickable { onFeed(i) }.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -545,8 +560,7 @@ private fun NewsList(feedIndex: Int, onFeed: (Int) -> Unit, refreshRequests: Int
                             Spacer(Modifier.weight(1f))
                             item.published?.let {
                                 Text(
-                                    // All mixes the sources: say which stories are BBC's.
-                                    (if (feed == News.all && Bbc.isStory(item.link)) "BBC · " else "") + ago(it),
+                                    ago(it),
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 4.dp),
