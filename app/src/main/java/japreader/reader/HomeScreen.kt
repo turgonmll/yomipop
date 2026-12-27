@@ -1,5 +1,7 @@
 package japreader.reader
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.content.ClipboardManager
@@ -139,6 +141,8 @@ internal fun HomeScreen(
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet(Modifier.width(280.dp), drawerShape = RectangleShape) {
+                // Scrolls when the screen is too low for every item (a phone held sideways).
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("YomiPop", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 28.dp, top = 28.dp, bottom = 16.dp))
                 SECTIONS.forEachIndexed { i, s ->
@@ -160,11 +164,19 @@ internal fun HomeScreen(
                 )
                 NavigationDrawerItem(
                     label = { Text("Help") },
-                    icon = { Icon(Icons.Outlined.Info, null) },
+                    icon = { Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Text("?", fontSize = 18.sp) } },
                     selected = false,
                     onClick = { scope.launch { drawer.close() }; openSettings(context, SettingsActivity.TAB_HELP) },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                NavigationDrawerItem(
+                    label = { Text("About") },
+                    icon = { Icon(Icons.Outlined.Info, null) },
+                    selected = false,
+                    onClick = { scope.launch { drawer.close() }; openSettings(context, SettingsActivity.TAB_ABOUT) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                }
             }
         },
     ) {

@@ -57,7 +57,7 @@ import japreader.core.dict.DictionaryInfo
 import japreader.ui.AppTheme
 import japreader.ui.LookupPanel
 
-/** Dictionaries, settings (auto-popup) and help; opened from the ☰ menu on YomiPop's main screen. */
+/** Dictionaries, settings (auto-popup), help and about; opened from the ☰ menu on YomiPop's main screen. */
 class SettingsActivity : ComponentActivity() {
     /** Bumped on every resume, so permission status is re-read after visiting Android's settings. */
     private var resumes by mutableIntStateOf(0)
@@ -83,7 +83,7 @@ class SettingsActivity : ComponentActivity() {
                             androidx.compose.material3.ScrollableTabRow(
                                 selectedTabIndex = tab, modifier = Modifier.weight(1f), edgePadding = 0.dp,
                             ) {
-                                listOf("Dictionaries", "Settings", "Help").forEachIndexed { i, title ->
+                                listOf("Dictionaries", "Settings", "Help", "About").forEachIndexed { i, title ->
                                     Tab(selected = tab == i, onClick = { tab = i },
                                         text = { Text(title, maxLines = 1, softWrap = false) })
                                 }
@@ -92,7 +92,8 @@ class SettingsActivity : ComponentActivity() {
                         when (tab) {
                             TAB_DICTIONARIES -> DictionariesScreen(dictionaries, ::displayName)
                             TAB_SETTINGS -> SettingsScreen(resumes)
-                            else -> HelpScreen()
+                            TAB_HELP -> HelpScreen()
+                            else -> AboutScreen()
                         }
                     }
                 }
@@ -110,6 +111,7 @@ class SettingsActivity : ComponentActivity() {
         const val TAB_DICTIONARIES = 0
         const val TAB_SETTINGS = 1
         const val TAB_HELP = 2
+        const val TAB_ABOUT = 3
     }
 }
 
@@ -366,19 +368,11 @@ private fun HelpScreen() {
             "In Dictionaries, Jitendex adds example sentences and notes, and Word frequency ranks results " +
                 "by how common they are. It also lets YomiPop show furigana only on less common words.",
         )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "Open source (GPL-3.0). Deinflection rules from Yomitan (GPL-3.0); furigana by Kuromoji (Apache-2.0); " +
-                "article text by Mozilla Readability (Apache-2.0). No ads, no tracking; the network is used only " +
-                "for what you ask: dictionary downloads, the news list and pages you open.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
 @Composable
-private fun HelpItem(title: String, body: String) {
+internal fun HelpItem(title: String, body: String) {
     Column(Modifier.padding(vertical = 8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.width(4.dp))
