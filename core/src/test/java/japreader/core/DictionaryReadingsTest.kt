@@ -64,6 +64,25 @@ class DictionaryReadingsTest {
         assertEquals("何[なん]と言[い]う", show(corrected(store(Triple("何", "なに", "")), "何と言う")))
     }
 
+    @Test fun wordsTheTokenizerDoesNotKnowAreReadFromTheDictionary() {
+        TestData.requireTransforms()
+        val s = store(
+            Triple("怺える", "こらえる", "v1"), Triple("怺", "こ", ""), Triple("賞める", "ほめる", "v1"),
+            Triple("中々", "なかなか", ""), Triple("木葉微塵", "こっぱみじん", ""), Triple("這入る", "はいる", "v5"),
+            ranks = listOf("這入る" to rank("はいる", 5000)),
+        )
+        assertEquals("怺[こら]えた。", show(corrected(s, "怺えた。")))
+        assertEquals("賞[ほ]めている。", show(corrected(s, "賞めている。")))
+        assertEquals("中々[なかなか]口[くち]には", show(corrected(s, "中々口には")))
+        assertEquals("木葉微塵[こっぱみじん]に", show(corrected(s, "木葉微塵に")))
+        assertEquals("中[なか]へ這入[はい]った。", show(corrected(s, "中へ這入った。")))
+    }
+
+    @Test fun bigBeforeKana() {
+        val s = store(Triple("水", "みず", ""))
+        assertEquals("水[みず]だと大[おお]さわぎをした。", show(corrected(s, "水だと大さわぎをした。")))
+    }
+
     @Test fun withoutDictionariesNothingChanges() {
         val words = furigana.words("一人で日本へ行く。")
         assertEquals(words, DictionaryReadings(InMemoryTermStore(), TestData.deinflector).correct(listOf(words)).single())
