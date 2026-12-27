@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
@@ -96,6 +97,7 @@ internal val SECTIONS = listOf(
     Section("News", Icons.Outlined.DateRange),
     Section("Search", Icons.Outlined.Search),
     Section("Words", Icons.Outlined.Star),
+    Section("Lyrics", Icons.Outlined.PlayArrow),
 )
 
 /**
@@ -135,7 +137,7 @@ internal fun HomeScreen(
         )
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-    // Back from News, Search or Words returns to the library (the shelf you were on).
+    // Back from News, Search, Words or Lyrics returns to the library (the shelf you were on).
     BackHandler(enabled = !drawer.isOpen && tab != 0) { tab = 0 }
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -237,7 +239,8 @@ internal fun HomeScreen(
                             { feedIndex = it }, newsRefresh, openUrl)
                     }
                     2 -> SearchScreen()
-                    else -> WordsScreen()
+                    3 -> WordsScreen()
+                    else -> LyricsScreen(open)
                 }
             }
         }
@@ -260,7 +263,8 @@ private fun subtitle(tab: Int, source: Int, feedIndex: Int, shelf: Int): String 
     1 -> (if (source == 1) "newest first" else News.nhkTabs[feedIndex.coerceIn(0, News.nhkTabs.lastIndex)].name + " · newest first") +
         NewsStore.saved.keys.count { if (source == 1) Bbc.isStory(it) else isNhk(it) }.let { if (it > 0) " · $it kept offline for a week" else "" }
     2 -> "dictionary search"
-    else -> japreader.WordList.words.collectAsState().value.size.let { if (it == 0) "saved with ★" else "$it saved with ★" }
+    3 -> japreader.WordList.words.collectAsState().value.size.let { if (it == 0) "saved with ★" else "$it saved with ★" }
+    else -> Library.docs.collectAsState().value.count { shelfOf(it) == LYRICS_SHELF }.let { if (it == 0) "read along with your music" else "$it saved" }
 }
 
 /** Tabs next to ☰: plain words, the chosen one bold and underlined. */
@@ -315,7 +319,7 @@ private fun Thumbnail(url: String) {
 }
 
 @Composable
-private fun ListDivider() = HorizontalDivider(
+internal fun ListDivider() = HorizontalDivider(
     Modifier.padding(horizontal = 12.dp),
     color = MaterialTheme.colorScheme.outlineVariant,
 )
@@ -325,14 +329,19 @@ internal val SHELVES = listOf("Books", "Web", "Texts", "News")
 /**
  * Which shelf a library text is on: 0 Books (Aozora stories, bundled or downloaded),
  * 1 Web (pages and articles you saved), 2 Texts (pasted text, .txt files, shared text),
- * 3 News (NHK and BBC stories you saved; the feed's week-long offline copies are not in the library).
+ * 3 News (NHK and BBC stories you saved; the feed's week-long offline copies are not in the library),
+ * [LYRICS_SHELF] songs you saved, listed under ☰ → Lyrics instead.
  */
 internal fun shelfOf(doc: Doc) = when {
     doc.url == null -> 2
     doc.book -> 0
+    Lyrics.isLyrics(doc.url) -> LYRICS_SHELF
     isNhk(doc.url) || Bbc.isStory(doc.url) -> 3
     else -> 1
 }
+
+/** Not one of [SHELVES]: saved songs are on the Lyrics page. */
+internal const val LYRICS_SHELF = 4
 
 internal fun isNhk(url: String) = Uri.parse(url).host.orEmpty().let { it.endsWith("nhk.or.jp") || it.endsWith("web.nhk") }
 
@@ -476,7 +485,7 @@ private fun percentRead(doc: Doc): Int {
 /** One library entry: picture, title, where it is from, when, and how far you have read. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DocRow(doc: Doc, extra: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun DocRow(doc: Doc, extra: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

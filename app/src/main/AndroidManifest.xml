@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Only when you ask: downloading dictionaries, the News tab and web pages you open. -->
+    <!-- Only when you ask: downloading dictionaries, the News tab, lyrics searches and web pages you open. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only to check for Wi-Fi before saving news in the background. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -141,6 +141,22 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Lyrics → "Song playing now": Android shows what other apps play only to an app with
+             notification access (off until you turn it on). The service reads no notifications;
+             from Android 12 the filter below asks for none at all. -->
+        <service
+            android:name="japreader.reader.MusicAccessService"
+            android:label="@string/music_access_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|alerting|silent|ongoing" />
+        </service>
 
         <!-- Quick Settings tile: look up what you last copied. -->
         <service

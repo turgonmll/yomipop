@@ -54,7 +54,7 @@ internal fun AboutScreen() {
         LinkButton(context, "Versions and downloads", "$SOURCE_URL/releases")
         HelpItem(
             "Privacy",
-            "No ads, no tracking, no accounts. YomiPop goes online for dictionary downloads, pages you open and the news. " +
+            "No ads, no tracking, no accounts. YomiPop goes online for dictionary downloads, pages you open, lyrics searches and the news. " +
                 "Opening the app also saves news for offline; you can turn that off in Settings.",
         )
         HelpItem(
@@ -68,6 +68,7 @@ internal fun AboutScreen() {
             "Content",
             "Stories: Aozora Bunko (青空文庫), out of copyright, prepared by its volunteers\n" +
                 "News: the public feeds of NHK and BBC News Japan. YomiPop is not connected with either.\n" +
+                "Lyrics: LRCLIB (lrclib.net), added by its users; they belong to their rights holders\n" +
                 "Dictionaries: each one's credits are shown in Dictionaries once installed",
         )
     }

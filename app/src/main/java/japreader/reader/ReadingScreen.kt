@@ -154,6 +154,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
     var panelResult by remember(doc.id) { mutableStateOf<LookupResult?>(null) }
     var panelContext by remember(doc.id) { mutableStateOf<japreader.LookupContext?>(null) }
 
+    val lyrics = doc.url?.let(Lyrics::isLyrics) == true
     val hasTitle = doc.title.isNotBlank()
     val blocks = remember(doc) { if (hasTitle) listOf(doc.title) + doc.paragraphs else doc.paragraphs }
     LaunchedEffect(selection) {
@@ -383,7 +384,8 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                             DropdownMenuItem(text = { Text("Smaller text") }, enabled = fontSize > 14, onClick = {
                                 fontSize -= 2; ReaderPrefs.setFontSize(context, fontSize)
                             })
-                            doc.url?.let { url ->
+                            // A song's address is data for the app, not a page to open.
+                            doc.url?.takeIf { !lyrics }?.let { url ->
                                 if (!doc.book) DropdownMenuItem(text = { Text("Open page here (to sign in)") }, onClick = {
                                     menu = false; onOpenPage(url)
                                 })
@@ -463,7 +465,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                             // paragraphs stay apart at large sizes too.
                             modifier = Modifier.padding(horizontal = 20.dp).padding(
                                 top = if (i == 0) 12.dp else if (isHeading) with(density) { (fontSize.sp * 1.2f).toDp() } else 0.dp,
-                                bottom = with(density) { (fontSize.sp * if (isTitle) 0.9f else 0.8f).toDp() },
+                                bottom = with(density) { (fontSize.sp * if (isTitle) 0.9f else if (lyrics) 0.3f else 0.8f).toDp() },
                             ),
                         )
                         if (isTitle) androidx.compose.material3.HorizontalDivider(
@@ -471,7 +473,7 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                         )
                     }
-                    doc.url?.takeIf { !doc.book }?.let { url -> item { Box(Modifier.padding(horizontal = 20.dp)) { PartialStoryHint(doc, url, onOpenPage) } } }
+                    doc.url?.takeIf { !doc.book && !lyrics }?.let { url -> item { Box(Modifier.padding(horizontal = 20.dp)) { PartialStoryHint(doc, url, onOpenPage) } } }
                 }
             }
             if (chapters) androidx.compose.material3.AlertDialog(

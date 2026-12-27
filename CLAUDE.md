@@ -32,6 +32,8 @@ Gradle wrapper; `./install.sh` builds and installs on the user's phone over adb
   Dark theme follows Kata's dark colours (user's wish 2026-12-18, from screenshots).
   News photos come from each story page's public og:image tag (not the story
   text, not an NHK API).
+- Lyrics (user's wish 2026-12-27): LRCLIB only when the user searches or taps "Song
+  playing now"; one request at a time. Never put real lyrics in the repo, tests or docs.
 - NHK ONE gates full stories behind sign-in: never call NHK's APIs directly or
   work around the check; the user signs in inside the app's WebView.
 - Debug builds save the last page the article loader read to

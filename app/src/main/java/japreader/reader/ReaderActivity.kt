@@ -73,7 +73,7 @@ private object ScreenStore {
 /** YomiPop: saved texts, NHK news, pasted text and web pages, with furigana and tap-to-look-up. */
 class ReaderActivity : ComponentActivity() {
     private val stack = mutableStateListOf<Screen>(Screen.Home)
-    /** Which section of the start screen shows (0 Library, 1 News, 2 Search, 3 Words). */
+    /** Which section of the start screen shows (0 Library, 1 News, 2 Search, 3 Words, 4 Lyrics). */
     private val section = mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {

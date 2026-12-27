@@ -349,6 +349,11 @@ private fun HelpScreen() {
                 "Aozora stories show the author's own readings as furigana, and ⋮ → Chapters jumps to a chapter. " +
                 "Each text shows a JLPT level and its share of N5–N4 words (from the JLPT word lists).",
         )
+        HelpItem(
+            "Lyrics",
+            "☰ → Lyrics finds a song by title or artist, or the song playing in your music app (needs notification access, " +
+                "which you turn on yourself). It opens with furigana; Save keeps it on the Lyrics page.",
+        )
         HelpItem("Auto-popup on copy", "Optional: copied Japanese opens the popup by itself. Set it up in Settings.")
         HelpItem(
             "In the popup",

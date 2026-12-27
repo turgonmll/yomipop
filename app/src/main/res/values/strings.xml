@@ -5,4 +5,5 @@
     <string name="reader_name">YomiPop</string>
     <string name="process_text_label">Look up</string>
     <string name="tile_label">Look up clipboard</string>
+    <string name="music_access_label">YomiPop: song playing now</string>
 </resources>

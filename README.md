@@ -31,6 +31,9 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
   keeps stories offline for a week by itself; those stay in the feed. An Aozora
   story's web page or .zip download opens as a book with the author's readings.
   Long books open at once (furigana fills in from where you left off).
+- **Lyrics**: search for a song by title or artist, or take the one playing in
+  your music app, and read it with furigana; saved songs open offline. The text
+  comes from [LRCLIB](https://lrclib.net), whose users add it; none is included.
 - **Words**: ▶ says a word with the phone's own text-to-speech; ★ saves a word with the sentence you found it in; review them as
   flashcards (spaced: 1, 3, 7, 14, 30, 90 days), or export a tab-separated
   file that Anki (File → Import) or a spreadsheet can open.
@@ -64,6 +67,11 @@ story in a hidden page, the same way it does when you open one, one at a time,
 using your own NHK ONE sign-in for NHK's. Stories and their photos are kept on the phone
 for a week, then deleted. This also runs on mobile data and tethering unless you
 turn on "Only on Wi-Fi".
+
+Lyrics: your search words, or the title and artist of the song playing when you
+tap "Song playing now", are sent to lrclib.net. That button needs Android's
+notification access (off until you turn it on), the only way to see what another
+app is playing; notifications themselves are never read.
 
 Auto-popup on copy (off by default) needs Android's READ_LOGS permission, which
 can only be granted from a computer with adb; the Settings tab explains how.
