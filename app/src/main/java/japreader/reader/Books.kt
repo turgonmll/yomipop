@@ -119,6 +119,7 @@ internal val BOOKMARKS = listOf(
     "Aozora Bunko 青空文庫 (free classics)" to "https://www.aozora.gr.jp/",
     "Fukumusume 福娘童話集 (folktales for children)" to "https://hukumusume.com/",
     "NHK News Web Easy (news in easy Japanese)" to "https://news.web.nhk/news/easy/",
+    "ITmedia NEWS (tech news)" to "https://www.itmedia.co.jp/news/",
     "Japanese Wikipedia" to "https://ja.m.wikipedia.org/",
 )
 

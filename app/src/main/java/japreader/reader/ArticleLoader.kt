@@ -133,7 +133,7 @@ private class Extracted(
                 .copy(url = url.ifEmpty { null }, site = site?.ifEmpty { null } ?: "aozora.gr.jp")
         }
         return Doc.fromText("", cleanTitle(title), url.ifEmpty { null }, site).copy(
-            paragraphs = (if (Bbc.isStory(url)) Bbc.tidy(paragraphs, cleanTitle(title)) else paragraphs).flatMap { Doc.splitLong(it) },
+            paragraphs = (News.siteOf(url)?.tidy?.invoke(paragraphs, cleanTitle(title)) ?: paragraphs).flatMap { Doc.splitLong(it) },
             picture = picture ?: News.pictures[url]?.takeIf { it.isNotEmpty() },
         )
     }

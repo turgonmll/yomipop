@@ -117,7 +117,7 @@ internal fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
-    // Index into News.SOURCES (0 NHK, 1 BBC), and into News.nhkTabs (0 = All).
+    // Index into News.SITES (0 NHK), and into News.nhkTabs (0 = All).
     var source by rememberSaveable { mutableStateOf(0) }
     var feedIndex by rememberSaveable { mutableStateOf(0) }
     var newsRefresh by remember { mutableStateOf(0) }
@@ -192,7 +192,7 @@ internal fun HomeScreen(
                         // The live feed has its sources there the same way.
                         when (tab) {
                             0 -> TopTabs(SHELVES, shelf, { shelf = it }, Modifier.weight(1f))
-                            1 -> TopTabs(News.SOURCES, source, { source = it }, Modifier.weight(1f))
+                            1 -> TopTabs(News.SITES.map { it.name }, source, { source = it }, Modifier.weight(1f))
                             else -> Spacer(Modifier.weight(1f))
                         }
                         when (tab) {
@@ -228,14 +228,14 @@ internal fun HomeScreen(
             Column(Modifier.padding(padding)) {
                 val dictionaries by Engine.dictionaries.collectAsState()
                 PageTitle(
-                    when (tab) { 0 -> SHELVES[shelf]; 1 -> if (source == 1) "BBC News Japan" else "NHK News"; else -> SECTIONS[tab].title },
+                    when (tab) { 0 -> SHELVES[shelf]; 1 -> News.SITES[source].title; else -> SECTIONS[tab].title },
                     subtitle(tab, source, feedIndex, shelf),
                 )
                 if (dictionaries.isEmpty()) NoDictionaryBanner { openSettings(context, SettingsActivity.TAB_DICTIONARIES) }
                 when (tab) {
                     0 -> LibraryList(open, shelf, browse, openNews = { tab = 1 })
                     1 -> androidx.compose.runtime.key(source) { // each source starts at its newest story
-                        NewsList(if (source == 1) listOf(News.bbc) else News.nhkTabs, if (source == 1) 0 else feedIndex,
+                        NewsList(if (source == 0) News.nhkTabs else News.SITES[source].feeds, if (source == 0) feedIndex else 0,
                             { feedIndex = it }, newsRefresh, openUrl)
                     }
                     2 -> SearchScreen()
@@ -260,8 +260,8 @@ private fun subtitle(tab: Int, source: Int, feedIndex: Int, shelf: Int): String 
         }
     }
     // NewsStore keeps stories offline for a week; they are not in the library.
-    1 -> (if (source == 1) "newest first" else News.nhkTabs[feedIndex.coerceIn(0, News.nhkTabs.lastIndex)].name + " · newest first") +
-        NewsStore.saved.keys.count { if (source == 1) Bbc.isStory(it) else isNhk(it) }.let { if (it > 0) " · $it kept offline for a week" else "" }
+    1 -> (if (source != 0) "newest first" else News.nhkTabs[feedIndex.coerceIn(0, News.nhkTabs.lastIndex)].name + " · newest first") +
+        NewsStore.saved.keys.count { News.SITES[source].isStory(it) }.let { if (it > 0) " · $it kept offline for a week" else "" }
     2 -> "dictionary search"
     3 -> japreader.WordList.words.collectAsState().value.size.let { if (it == 0) "saved with ★" else "$it saved with ★" }
     else -> Library.docs.collectAsState().value.count { shelfOf(it) == LYRICS_SHELF }.let { if (it == 0) "read along with your music" else "$it saved" }
@@ -329,14 +329,14 @@ internal val SHELVES = listOf("Books", "Web", "Texts", "News")
 /**
  * Which shelf a library text is on: 0 Books (Aozora stories, bundled or downloaded),
  * 1 Web (pages and articles you saved), 2 Texts (pasted text, .txt files, shared text),
- * 3 News (NHK and BBC stories you saved; the feed's week-long offline copies are not in the library),
+ * 3 News (stories of [News.SITES] you saved; the feed's week-long offline copies are not in the library),
  * [LYRICS_SHELF] songs you saved, listed under ☰ → Lyrics instead.
  */
 internal fun shelfOf(doc: Doc) = when {
     doc.url == null -> 2
     doc.book -> 0
     Lyrics.isLyrics(doc.url) -> LYRICS_SHELF
-    isNhk(doc.url) || Bbc.isStory(doc.url) -> 3
+    News.siteOf(doc.url) != null -> 3
     else -> 1
 }
 
@@ -570,7 +570,7 @@ private fun NewsList(feeds: List<News.Feed>, feedIndex: Int, onFeed: (Int) -> Un
                     ) {
                         val picture = News.pictures[item.link]
                         // Space is kept while the picture is still being looked up, so rows don't jump.
-                        if (picture == null || picture.isNotEmpty()) {
+                        if (if (picture == null) News.siteOf(item.link)?.automatic != false else picture.isNotEmpty()) {
                             if (picture == null) Box(Modifier.size(100.dp, 70.dp).clip(RoundedCornerShape(5.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant))
                             else Thumbnail(News.thumbnail(picture))

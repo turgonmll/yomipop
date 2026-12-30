@@ -1,6 +1,6 @@
 # YomiPop
 
-A free, open-source Android app for reading Japanese: NHK and BBC news and your own
+A free, open-source Android app for reading Japanese: news and your own
 texts with furigana and tap-to-look-up, and a dictionary popup that works from
 any app. The name: 読み (yomi, reading) + pop, for the popup.
 
@@ -8,8 +8,8 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
   text to YomiPop, use the Quick Settings tile, or (optionally) have a popup
   open whenever you copy Japanese text. Longer passages open as a furigana card
   over the app you are in; tap a word for its meaning.
-- **Reader**: news from NHK and BBC News Japan (a tab each, with photos, and stories saved for
-  offline reading for a week), any website (a built-in browser with a Read
+- **Reader**: news from NHK, BBC News Japan, HuffPost Japan, CNN.co.jp and GIGAZINE (a tab
+  each, with photos, and stories saved for offline reading for a week), any website (a built-in browser with a Read
   button and a list of sites to read; searches go to DuckDuckGo), books
   (15 easy Aozora Bunko stories built in; Aozora .zip downloads open as
   books, with the author's readings as furigana, chapters, "Continue
@@ -27,7 +27,7 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
   found from their dictionary form (食べさせられた → 食べる), and spellings of
   one entry are shown as one result.
 - **Library tabs**: Books · Web (pages and articles you saved) · Texts (pasted
-  text, .txt files) · News (NHK and BBC stories you saved). The news feed (☰ → News)
+  text, .txt files) · News (news stories you saved). The news feed (☰ → News)
   keeps stories offline for a week by itself; those stay in the feed. An Aozora
   story's web page or .zip download opens as a book with the author's readings.
   Long books open at once (furigana fills in from where you left off).
@@ -57,16 +57,17 @@ Release APKs are signed with the YomiPop key; its certificate SHA-256 is
 ## Privacy
 
 No ads, no analytics, no accounts. The app only goes online for what you ask
-for: dictionary downloads, web pages you open, and news from NHK and BBC News Japan. For the photos in
-the News list it reads the start of each listed story's public page for its
+for: dictionary downloads, web pages you open, and news from the sites in the News tabs. For the photos in
+the News list (not GIGAZINE's) it reads the start of each listed story's public page for its
 link-preview picture (`og:image`), once per story; pictures are kept in the
 app's cache folder.
 
 News for offline (on by default, Settings → "Save news for offline"): when you
-open the app, it loads NHK's and BBC News Japan's public RSS feeds and then reads each new
-story in a hidden page, the same way it does when you open one, one at a time,
+open the app, it loads the news sites' public RSS feeds and then reads each new
+story of NHK, BBC, HuffPost and CNN in a hidden page, the same way it does when you open one, one at a time,
 using your own NHK ONE sign-in for NHK's. Stories and their photos are kept on the phone
-for a week, then deleted. This also runs on mobile data and tethering unless you
+for a week, then deleted. It waits 5 seconds between CNN pages, as that site asks; GIGAZINE
+asks for 100 seconds, so its stories load only when you open them (and are then kept too). This also runs on mobile data and tethering unless you
 turn on "Only on Wi-Fi".
 
 Lyrics: your search words, or the title and artist of the song playing when you
@@ -186,7 +187,7 @@ Dictionaries the app downloads when you ask (not included here):
 - The JPDB frequency list from
   [Kuuuube/yomitan-dictionaries](https://github.com/Kuuuube/yomitan-dictionaries).
 
-News: the public RSS feeds of NHK and BBC News Japan. BBC stories need no sign-in. Full NHK stories need an NHK ONE sign-in, done by
+News: the public RSS feeds of NHK, BBC News Japan, HuffPost Japan, CNN.co.jp and GIGAZINE. Full NHK stories need an NHK ONE sign-in, done by
 you in the app's built-in browser.
 
 ## Design

@@ -184,13 +184,14 @@ internal fun NewsPrefetcher() {
                     NewsStore.lastRun = System.currentTimeMillis()
                     val items = runCatching { News.fetch(News.all) }.getOrNull()
                     if (items == null) NewsStore.lastRun = 0 // try again at the next check
-                    // BBC's feed goes back about two weeks: older stories load only when opened.
+                    // Some feeds go back further (BBC's about two weeks): older stories load only when opened.
                     val oldest = java.time.Instant.now().minusMillis(NewsStore.KEEP_MS)
                     var skipNhk = false
                     for (item in items.orEmpty().filter {
-                        it.link !in NewsStore.saved && it.published?.toInstant()?.isBefore(oldest) != true
+                        it.link !in NewsStore.saved && News.siteOf(it.link)?.automatic != false && it.published?.toInstant()?.isBefore(oldest) != true
                     }.take(MAX_STORIES)) {
                         if (skipNhk && isNhk(item.link)) continue
+                        News.siteOf(item.link)?.awaitTurn()
                         if (!NewsStore.mayRun(context)) break
                         val done = CompletableDeferred<Outcome>()
                         current = item.link to done

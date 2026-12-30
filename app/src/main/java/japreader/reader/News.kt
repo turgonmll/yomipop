@@ -12,7 +12,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Public RSS headline feeds: NHK's and BBC News Japan's. Fetched when you open the app (for [NewsStore]),
+ * The public RSS headline feeds of [SITES]. Fetched when you open the app (for [NewsStore]),
  * open News, or tap refresh.
  */
 object News {
@@ -24,18 +24,29 @@ object News {
         "主要" to 0, "社会" to 1, "暮らし" to 2, "科学・文化" to 3,
         "政治" to 4, "経済" to 5, "国際" to 6, "スポーツ" to 7,
     ).map { (name, n) -> Feed(name, "https://www.nhk.or.jp/rss/news/cat$n.xml") }
-    val bbc = Feed("BBC", Bbc.FEED)
-    /** Every feed that is fetched, from both sources. */
-    val feeds = nhkFeeds + bbc
+    /**
+     * The sources, as tabs next to ☰ (the user's wish 2026-12-27; HuffPost, CNN and GIGAZINE 2026-12-30).
+     * ITmedia asks to be consulted before its feed is built into an app, so it is only in [BOOKMARKS].
+     */
+    internal val SITES = listOf(
+        NewsSite("NHK", "NHK News", nhkFeeds, ::isNhk),
+        NewsSite("BBC", "BBC News Japan", listOf(Feed("BBC", Bbc.FEED)), Bbc::isStory, Bbc::stories, Bbc::tidy),
+        NewsSite("HuffPost", "HuffPost Japan", listOf(Feed("HuffPost", HuffPost.FEED)), HuffPost::isStory),
+        NewsSite("CNN", "CNN.co.jp", listOf(Feed("CNN", Cnn.FEED)), Cnn::isStory, Cnn::stories, pauseMs = 5_000),
+        NewsSite("GIGAZINE", "GIGAZINE", listOf(Feed("GIGAZINE", Gigazine.FEED)), Gigazine::isStory,
+            tidy = { p, _ -> Gigazine.tidy(p) }, automatic = false),
+    )
+    /** The site [url] is a story of, if any. */
+    internal fun siteOf(url: String): NewsSite? = SITES.firstOrNull { it.isStory(url) }
+    /** Every feed that is fetched, from all sources. */
+    val feeds = SITES.flatMap { it.feeds }
 
     /** NHK's "All" tab: its feeds merged. */
     val nhk = Feed("All", null)
-    /** Both sources, for saving stories offline ([NewsPrefetcher]); not shown as a list. */
-    val all = Feed("NHK and BBC", null)
+    /** All sources, for saving stories offline ([NewsPrefetcher]); not shown as a list. */
+    val all = Feed("All sources", null)
     /** The words under NHK's title: All first. */
     val nhkTabs = listOf(nhk) + nhkFeeds
-    /** The sources, as tabs next to ☰ (the user's wish 2026-12-27). */
-    val SOURCES = listOf("NHK", "BBC")
 
     /** Links you opened (newest last, at most 500), so the list can dim them. */
     private var visitedPrefs: android.content.SharedPreferences? = null
@@ -80,8 +91,11 @@ object News {
     private val pending = java.util.Collections.synchronizedSet(HashSet<String>())
 
     suspend fun findPicture(link: String) {
-        if (link in pictures || !pending.add(link)) return
+        val site = siteOf(link)
+        if (link in pictures || site?.automatic == false || !pending.add(link)) return
         try {
+            site?.awaitTurn()
+            if (link in pictures) return // found meanwhile, by saving the story
             val found = pictureLookups.withPermit { withContext(Dispatchers.IO) { runCatching { readPreviewPicture(link) }.getOrNull() } }
                 ?: return // network trouble: try again next time
             withContext(Dispatchers.Main) {
@@ -148,7 +162,7 @@ object News {
             val conn = japreader.openHttp(url)
             try {
                 if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
-                conn.inputStream.use { parse(it) }.let { if (url == Bbc.FEED) Bbc.stories(it) else it }.also { cache[feed] = it; NewsStore.saveFeed(feed, it) }
+                conn.inputStream.use { parse(it) }.let { items -> SITES.first { feed in it.feeds }.stories(items) }.also { cache[feed] = it; NewsStore.saveFeed(feed, it) }
             } finally {
                 conn.disconnect()
             }
@@ -166,7 +180,7 @@ object News {
     fun merged(feeds: List<Feed> = nhkFeeds): List<Item> = feeds.flatMap { cache[it].orEmpty() }.distinctBy { it.link }
         .sortedByDescending { it.published?.toEpochSecond() ?: 0 }
 
-    private fun parse(input: java.io.InputStream): List<Item> {
+    internal fun parse(input: java.io.InputStream): List<Item> {
         val parser = Xml.newPullParser()
         parser.setInput(input, null)
         val items = ArrayList<Item>()
@@ -175,19 +189,21 @@ object News {
         while (parser.next() != XmlPullParser.END_DOCUMENT) {
             when (parser.eventType) {
                 XmlPullParser.START_TAG -> {
-                    tag = parser.name
+                    // Only plain tags count (<media:title> is a photo's), and <dc:date>, CNN's date.
+                    tag = parser.name.takeIf { parser.prefix == null || (parser.prefix == "dc" && it == "date") }
                     if (tag == "item") fields = mutableMapOf()
                 }
                 XmlPullParser.TEXT -> fields?.let { f -> tag?.let { f[it] = (f[it] ?: "") + parser.text } }
                 XmlPullParser.END_TAG -> {
                     if (parser.name == "item") fields?.let { f ->
                         val link = f["link"]?.trim().orEmpty()
+                        val date = f["date"]?.trim()?.let { runCatching { ZonedDateTime.parse(it) }.getOrNull() }
                         if (link.isNotEmpty()) items += Item(
                             title = f["title"]?.trim().orEmpty(),
                             link = link,
                             published = f["pubDate"]?.trim()?.let {
                                 runCatching { ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME) }.getOrNull()
-                            },
+                            } ?: date,
                         )
                         fields = null
                     }

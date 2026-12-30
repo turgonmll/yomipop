@@ -17,10 +17,13 @@ Gradle wrapper; `./install.sh` builds and installs on the user's phone over adb
   Screenshots and `am start` intents are fine.
 - No ads, analytics or network calls beyond what the user triggers. Exception,
   the user's wish 2026-12-18: opening the app saves NHK stories (and, added at
-  the user's wish 2026-12-27, BBC News Japan's) for a week, on
+  the user's wish 2026-12-27, BBC News Japan's; 2026-12-30, HuffPost Japan's and CNN.co.jp's) for a week, on
   any connection by default (user's choice; "Only on Wi-Fi" is an option)
   (NewsStore/NewsPrefetcher; switches in Settings), through the same WebView
   and the user's own sign-in, one story at a time.
+- News sites: `News.SITES`. Respect each robots.txt Crawl-delay (CNN 5 s; GIGAZINE 100 s, so
+  its stories load only when opened). ITmedia's RSS conditions want apps to ask first
+  and forbid trimming its content: only a bookmark in the in-app browser, no feed.
 - Plan: 1 skeleton (done), 2 core engine (done; furigana and Anki come with the
   apps that use them),
   3 lookup (selection menu, Share, QS tile, popup, copy auto-popup via the
