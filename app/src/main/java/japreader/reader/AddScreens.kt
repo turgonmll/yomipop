@@ -94,7 +94,10 @@ internal fun LoadScreen(url: String, onBack: () -> Unit, onLoaded: (Doc) -> Unit
             val error = failed
             if (error == null) {
                 if (checkedSaved) ArticleLoader(url, onLoaded = { doc ->
-                    if (News.cache.values.any { list -> list.any { it.link == url } }) NewsStore.put(url, doc)
+                    if (News.cache.values.any { list -> list.any { it.link == url } }) {
+                        NewsStore.put(url, doc)
+                        doc.picture?.let { News.pictureFound(url, it) } // for the list (GIGAZINE's are not looked up)
+                    }
                     onLoaded(doc)
                 }, onFailed = { failed = it }, onNeedsYou = onNeedsYou)
                 CircularProgressIndicator()
