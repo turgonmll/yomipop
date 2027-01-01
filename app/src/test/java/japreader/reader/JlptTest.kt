@@ -20,7 +20,7 @@ class JlptTest {
 
     /** Prints each bundled story's distribution, to check the levels look sensible. */
     @Test fun bundledStoriesGetALevel() {
-        for (b in BUNDLED_BOOKS) {
+        for (b in BUNDLED_BOOKS.filter { it.download == null }) {
             val doc = bookFromBytes(File("src/main/assets/books/${b.id}.txt").readBytes(), b.title, b.author)
             val words = doc.paragraphs.flatMap { furigana.words(it) }.filter { w -> w.pieces.any { it.reading != null } }
             val lv = words.mapNotNull { jlpt.level(it) }

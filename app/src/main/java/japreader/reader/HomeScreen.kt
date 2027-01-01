@@ -359,16 +359,18 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
     val books = docs.filter { shelfOf(it) == 0 }
     val list = docs.filter { shelfOf(it) == shelf }
     val extra = BUNDLED_BOOKS.filter { b -> books.none { it.url == b.url } }
+    var fetching by remember { mutableStateOf<String?>(null) }
+    var fetchError by remember { mutableStateOf<String?>(null) }
     // JLPT levels, one text at a time in the background.
     LaunchedEffect(shelf, list.size) {
         for (d in list) Difficulty.measure(context, Difficulty.key(d)) { d.paragraphs }
-        if (shelf == 0) for (b in extra) Difficulty.measure(context, b.url) { loadBundled(context, b).paragraphs }
+        if (shelf == 0) for (b in extra) if (b.download == null) Difficulty.measure(context, b.url) { loadBundled(context, b).paragraphs }
     }
     fun level(key: String) = scores[key]?.toString()
     // Story lengths, for the easy reads list.
     val bundledChars by androidx.compose.runtime.produceState(emptyMap<String, Int>(), shelf) {
         if (shelf == 0) value = withContext(Dispatchers.IO) {
-            BUNDLED_BOOKS.associate { b -> b.id to loadBundled(context, b).paragraphs.sumOf { it.length } }
+            BUNDLED_BOOKS.filter { it.download == null }.associate { b -> b.id to loadBundled(context, b).paragraphs.sumOf { it.length } }
         }
     }
     Column {
@@ -420,7 +422,7 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
             itemsIndexed(list, key = { _, d -> d.id }) { i, doc ->
                 if (i > 0) ListDivider()
                 DocRow(doc, extra = level(Difficulty.key(doc)), onLongClick = { confirmDelete = doc }, onClick = {
-                    val bundled = BUNDLED_BOOKS.firstOrNull { it.url == doc.url }
+                    val bundled = BUNDLED_BOOKS.firstOrNull { it.url == doc.url && it.download == null }
                     if (bundled == null) open(doc) else scope.launch {
                         // A story that comes with the app: refresh its readings and chapters
                         // (they improve with app updates), keeping your place.
@@ -430,12 +432,16 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
                     }
                 })
             }
-            if (shelf == 0 && extra.isNotEmpty()) {
-                item(key = "easy") {
+            for (modern in listOf(false, true)) {
+                val group = extra.filter { it.modern == modern }
+                if (shelf != 0 || group.isEmpty()) continue
+                item(key = if (modern) "modern" else "easy") {
                     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = if (books.isEmpty()) 4.dp else 20.dp, bottom = 4.dp)) {
-                        Text("Easy reads", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(if (modern) "Modern Japanese" else "Easy reads", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Short stories from Aozora Bunko (青空文庫), easiest first. More in the browser: " +
+                            if (modern) "Fiction from the last 50 years, shared on Aozora Bunko by its authors, who keep the copyright. " +
+                                "Some are whole novels."
+                            else "Short stories from Aozora Bunko (青空文庫), easiest first. More in the browser: " +
                                 "Web → Browse the web → list button → Aozora Bunko; a story's .zip download opens here. " +
                                 "N5–N1: the JLPT level that covers 90% of a story's kanji words; the share of N5–N4 " +
                                 "words tells stories apart best.",
@@ -444,19 +450,30 @@ private fun LibraryList(open: (Doc) -> Unit, shelf: Int, browse: () -> Unit, ope
                         )
                     }
                 }
-                itemsIndexed(extra, key = { _, b -> "aozora:" + b.id }) { i, b ->
+                itemsIndexed(group, key = { _, b -> "aozora:" + b.id }) { i, b ->
                     if (i > 0) ListDivider()
                     Column(
                         Modifier.fillMaxWidth().clickable {
-                            scope.launch {
-                                val doc = withContext(Dispatchers.IO) { loadBundled(context, b) }
-                                open(Library.save(doc))
+                            if (fetching == null) scope.launch {
+                                fetching = b.id; fetchError = null
+                                val doc = withContext(Dispatchers.IO) { runCatching { loadBundled(context, b) } }
+                                fetching = null
+                                doc.onSuccess { open(Library.save(it)) }.onFailure {
+                                    if (it is kotlinx.coroutines.CancellationException) throw it
+                                    fetchError = b.id + "\n" + if (japreader.isOffline(it)) japreader.OFFLINE_MESSAGE
+                                        else "Couldn't download it: ${it.message ?: it}"
+                                }
                             }
                         }.padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         Text("${b.title}　${b.author}", fontSize = 16.sp, lineHeight = 23.sp)
-                        Text(listOfNotNull(level(b.url), bundledChars[b.id]?.let { "%,d字".format(it) }, b.about).joinToString(" · "), fontSize = 13.sp,
+                        Text(listOfNotNull("Published ${b.published}", level(b.url), bundledChars[b.id]?.let { "%,d字".format(it) }, b.about,
+                            if (b.download != null) "Downloads when you open it" else null).joinToString(" · "), fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                        val status = if (fetching == b.id && b.download != null) "Downloading…"
+                            else fetchError?.takeIf { it.startsWith(b.id + "\n") }?.substringAfter("\n")
+                        if (status != null) Text(status, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
@@ -495,9 +512,10 @@ internal fun DocRow(doc: Doc, extra: String?, onClick: () -> Unit, onLongClick: 
         doc.picture?.let { Thumbnail(News.thumbnail(it)); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(doc.displayTitle, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            val published = remember(doc.id, doc.url) { publishedLabel(doc) }
             val progress = if (doc.position > 0 || doc.offset > 0f) readLabel(doc) else null
             Text(
-                listOfNotNull(doc.site, formatDate(doc.created), "%,d字".format(doc.paragraphs.sumOf { it.length }), progress, extra)
+                listOfNotNull(doc.site, published, formatDate(doc.created), "%,d字".format(doc.paragraphs.sumOf { it.length }), progress, extra)
                     .joinToString(" · "),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

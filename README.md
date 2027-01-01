@@ -172,10 +172,18 @@ JLPT word levels (`app/src/main/assets/jlpt.tsv`, built from
 [open-anki-jlpt-decks](https://github.com/jamsinclair/open-anki-jlpt-decks), MIT,
 which is based on Jonathan Waller's JLPT lists, tanos.co.uk, CC BY).
 
-Stories included in the app (`app/src/main/assets/books`): 15 works from
-[Aozora Bunko](https://www.aozora.gr.jp/) (青空文庫), all out of copyright, as
-Aozora publishes them, with the volunteers' credits (shown at the end of each
-story). Titles and authors are in `Books.kt`.
+Stories included in the app (`app/src/main/assets/books`): 19 works from
+[Aozora Bunko](https://www.aozora.gr.jp/) (青空文庫), as Aozora publishes them, with the
+volunteers' credits (shown at the end of each story). Titles, authors and publication
+dates are in `Books.kt`. 15 are out of copyright. These four are **not** covered by this
+repository's GPL: they are © their authors, for non-commercial use, unchanged only:
+
+- 片岡義男: 夏と少年の短篇 (`56182.txt`), 彼のオートバイ、彼女の島 (`56911.txt`), 道順は彼女に訊く
+  (`56796.txt`), [CC BY-NC-ND 2.1 JP](https://creativecommons.org/licenses/by-nc-nd/2.1/jp/)
+- 澤西祐典: くじらようかん (`61170.txt`), [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/)
+
+Two more, 神さんが降りてきた。 (植松眞人) and われらリフター (佐野良二), allow only personal copies, so
+they are not included: the app downloads them from the authors' sites when you open them.
 
 Dictionaries the app downloads when you ask (not included here):
 

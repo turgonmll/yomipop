@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS only, as by default, except the author's page that 神さんが降りてきた。 (Books.kt) downloads from: it has no HTTPS. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">www.vesta.dti.ne.jp</domain>
+    </domain-config>
+</network-security-config>

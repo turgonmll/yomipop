@@ -66,7 +66,8 @@ internal fun AboutScreen() {
         )
         HelpItem(
             "Content",
-            "Stories: Aozora Bunko (青空文庫), out of copyright, prepared by its volunteers\n" +
+            "Stories: Aozora Bunko (青空文庫), prepared by its volunteers. Easy reads are out of copyright. Modern Japanese: © the authors; " +
+                "片岡義男's books are CC BY-NC-ND 2.1 JP and くじらようかん (澤西祐典) is CC BY-NC-ND 4.0, included unchanged; the others download from their authors' sites for your own reading.\n" +
                 "News: the public feeds of NHK, BBC News Japan, HuffPost Japan, CNN.co.jp and GIGAZINE. YomiPop is not connected with them.\n" +
                 "Lyrics: LRCLIB (lrclib.net), added by its users; they belong to their rights holders\n" +
                 "Dictionaries: each one's credits are shown in Dictionaries once installed",

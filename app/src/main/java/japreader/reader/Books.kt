@@ -6,11 +6,16 @@ import japreader.core.text.TextFile
 /**
  * A short story from Aozora Bunko (青空文庫) that comes with the app, in
  * assets/books/[id].txt: the Aozora file as published (Shift_JIS, ruby notation,
- * credits at the end). All are out of copyright, in modern spelling (新字新仮名).
+ * credits at the end), in modern spelling (新字新仮名). The easy reads are out of copyright.
  * [card]: its Aozora page, which also tells the library it is already there.
+ * [published]: when the work first came out (not the edition Aozora typed in).
+ * [modern]: from the last 50 years, still in copyright. The ones in assets are CC BY-NC-ND
+ * (never edit those files); the others allow only personal copies, so they are not in the
+ * app: [download] is the .zip it gets from the author's site when you open the book.
  */
 internal class BundledBook(
-    val id: String, val title: String, val author: String, val about: String, card: String,
+    val id: String, val title: String, val author: String, val published: String, val about: String, card: String,
+    val modern: Boolean = false, val download: String? = null,
 ) {
     val url = "https://www.aozora.gr.jp/cards/$card"
 }
@@ -20,25 +25,64 @@ internal class BundledBook(
  * 62% for 走れメロス, measured by JlptTest). The notes are a rough guide.
  */
 internal val BUNDLED_BOOKS = listOf(
-    BundledBook("628", "ごん狐", "新美南吉", "A lonely fox and the man he wronged; read in every Japanese school.", "000121/card628.html"),
-    BundledBook("3390", "浦島太郎", "楠山正雄", "The fisherman who visits the palace under the sea.", "000329/card3390.html"),
-    BundledBook("637", "手袋を買いに", "新美南吉", "A fox cub goes into town to buy mittens.", "000121/card637.html"),
-    BundledBook("473", "よだかの星", "宮沢賢治", "The ugly nighthawk who wants to become a star.", "000081/card473.html"),
-    BundledBook("470", "セロ弾きのゴーシュ", "宮沢賢治", "A clumsy cellist and the animals who visit him at night.", "000081/card470.html"),
-    BundledBook("18376", "桃太郎", "楠山正雄", "Peach Boy, the best-known folktale.", "000329/card18376.html"),
-    BundledBook("43752", "どんぐりと山猫", "宮沢賢治", "A boy is asked to judge the acorns' quarrel.", "000081/card43752.html"),
-    BundledBook("43016", "トロッコ", "芥川龍之介", "A boy rides a mine cart too far from home.", "000879/card43016.html"),
-    BundledBook("18377", "かちかち山", "楠山正雄", "The rabbit takes revenge on the tanuki.", "000329/card18377.html"),
-    BundledBook("43754", "注文の多い料理店", "宮沢賢治", "Two hunters find a restaurant with many requests.", "000081/card43754.html"),
-    BundledBook("54372", "赤い蝋燭と人魚", "小川未明", "A mermaid's daughter raised by candle makers.", "001475/card54372.html"),
-    BundledBook("799", "夢十夜", "夏目漱石", "Ten strange dreams; the first is famous.", "000148/card799.html"),
-    BundledBook("92", "蜘蛛の糸", "芥川龍之介", "The Buddha lowers a spider's thread into hell. Very short.", "000879/card92.html"),
-    BundledBook("43015", "杜子春", "芥川龍之介", "A young man in old China and a hermit's test.", "000879/card43015.html"),
-    BundledBook("1567", "走れメロス", "太宰治", "Melos runs to save his friend; a school classic.", "000035/card1567.html"),
+    BundledBook("628", "ごん狐", "新美南吉", "1932", "A lonely fox and the man he wronged; read in every Japanese school.", "000121/card628.html"),
+    BundledBook("3390", "浦島太郎", "楠山正雄", "1948–49", "The fisherman who visits the palace under the sea.", "000329/card3390.html"),
+    BundledBook("637", "手袋を買いに", "新美南吉", "1943", "A fox cub goes into town to buy mittens.", "000121/card637.html"),
+    BundledBook("473", "よだかの星", "宮沢賢治", "1934", "The ugly nighthawk who wants to become a star.", "000081/card473.html"),
+    BundledBook("470", "セロ弾きのゴーシュ", "宮沢賢治", "1934", "A clumsy cellist and the animals who visit him at night.", "000081/card470.html"),
+    BundledBook("18376", "桃太郎", "楠山正雄", "1922", "Peach Boy, the best-known folktale.", "000329/card18376.html"),
+    BundledBook("43752", "どんぐりと山猫", "宮沢賢治", "1924", "A boy is asked to judge the acorns' quarrel.", "000081/card43752.html"),
+    BundledBook("43016", "トロッコ", "芥川龍之介", "1922", "A boy rides a mine cart too far from home.", "000879/card43016.html"),
+    BundledBook("18377", "かちかち山", "楠山正雄", "1922", "The rabbit takes revenge on the tanuki.", "000329/card18377.html"),
+    BundledBook("43754", "注文の多い料理店", "宮沢賢治", "1924", "Two hunters find a restaurant with many requests.", "000081/card43754.html"),
+    BundledBook("54372", "赤い蝋燭と人魚", "小川未明", "1921", "A mermaid's daughter raised by candle makers.", "001475/card54372.html"),
+    BundledBook("799", "夢十夜", "夏目漱石", "1908", "Ten strange dreams; the first is famous.", "000148/card799.html"),
+    BundledBook("92", "蜘蛛の糸", "芥川龍之介", "1918", "The Buddha lowers a spider's thread into hell. Very short.", "000879/card92.html"),
+    BundledBook("43015", "杜子春", "芥川龍之介", "1920", "A young man in old China and a hermit's test.", "000879/card43015.html"),
+    BundledBook("1567", "走れメロス", "太宰治", "1940", "Melos runs to save his friend; a school classic.", "000035/card1567.html"),
+    // Modern: also easiest first (70% for 夏と少年の短篇 down to 54% for くじらようかん).
+    BundledBook("56182", "夏と少年の短篇", "片岡義男", "1988–92", "Seven short stories of boys, girls and summer.", "001506/card56182.html", modern = true),
+    BundledBook("56911", "彼のオートバイ、彼女の島", "片岡義男", "1977", "A summer love story with motorbikes; made into a film.", "001506/card56911.html", modern = true),
+    BundledBook("56796", "道順は彼女に訊く", "片岡義男", "1997", "A woman vanished five years ago; a writer asks why. A long novel.", "001506/card56796.html", modern = true),
+    BundledBook("434", "神さんが降りてきた。", "植松眞人", "1999", "A man buys a god from a vending machine. Told in Osaka dialect.", "000032/card434.html", modern = true,
+        download = "http://www.vesta.dti.ne.jp/~isana/aozora/kamisan/kamisan.zip"),
+    BundledBook("887", "われらリフター", "佐野良二", "1980–81", "A librarian loses at arm wrestling and takes up weightlifting. A comic novel.", "000054/card887.html", modern = true,
+        download = "https://ryoji-kobo.jp/warera/warera.zip"),
+    BundledBook("61170", "くじらようかん", "澤西祐典", "2019", "A short literary piece around a whale-shaped sweet from Onomichi.", "001918/card61170.html", modern = true),
 )
 
-/** A bundled story as a book, ready to save in the library. */
+/**
+ * When [doc] was published, for the library: known for the books above, else read from the
+ * credits at the end of an Aozora text. Those often name only the edition it was typed from,
+ * which can be decades newer than the work, so that is called an edition. Null: not known.
+ */
+internal fun publishedLabel(doc: Doc): String? {
+    if (!doc.book) return null
+    BUNDLED_BOOKS.firstOrNull { it.url == doc.url }?.let { return "Published ${it.published}" }
+    val credits = doc.paragraphs.subList(doc.paragraphs.indexOfLast { it.startsWith("底本：") }.takeIf { it >= 0 } ?: return null, doc.paragraphs.size)
+    /** The years in the block that starts with [label], up to the next label or note. */
+    fun years(label: String): List<Int> {
+        val start = credits.indexOfFirst { it.startsWith(label) }
+        if (start < 0) return emptyList()
+        val rest = credits.drop(start + 1).takeWhile { !CREDIT_LABEL.containsMatchIn(it) }
+        return (listOf(credits[start]) + rest).flatMap { l -> CREDIT_YEAR.findAll(l).map { it.groupValues[1].toInt() } }
+    }
+    val first = years("初出：")
+    if (first.isNotEmpty()) {
+        val from = first.min(); val to = first.max()
+        return if (from == to) "Published $from" else "Published $from–$to"
+    }
+    val edition = years("底本の親本：").ifEmpty { years("親本：") }.ifEmpty { years("底本：") }
+    return edition.firstOrNull()?.let { "$it edition" }
+}
+
+/** 1932（昭和7）年 */
+private val CREDIT_YEAR = Regex("""(1[0-9]{3}|20[0-9]{2})（[^）]{2,8}）年""")
+private val CREDIT_LABEL = Regex("""^(底本|親本|初出|入力|校正|※|\d{4}年)""")
+
+/** One of [BUNDLED_BOOKS] as a book, ready to save in the library. Goes online if it has a [BundledBook.download]. */
 internal fun loadBundled(context: Context, b: BundledBook): Doc {
+    if (b.download != null) return downloadBook(b.download, b.title, b.author).copy(url = b.url, site = b.author)
     val bytes = context.assets.open("books/${b.id}.txt").use { it.readBytes() }
     return bookFromBytes(bytes, b.title, author = b.author).copy(url = b.url, site = b.author)
 }
@@ -56,6 +100,8 @@ internal fun bookFromBytes(bytes: ByteArray, fallbackTitle: String, author: Stri
     // Aozora files start with the title; other files are named by their file name.
     val title = if (aozora != null && paras.size > 1 && paras.first().text.length <= 60) paras.first().text else ""
     if (title.isNotEmpty()) paras = paras.drop(1)
+    // A file from the author's own site may have no Aozora notation but the same first lines.
+    if (aozora == null && author != null && paras.size > 1 && paras.first().text == fallbackTitle) paras = paras.drop(1)
     // Aozora's second line is the author (宮沢賢治), sometimes with a translator line after it.
     var byLine = author
     if (author != null && paras.firstOrNull()?.text == author) paras = paras.drop(1)
@@ -131,7 +177,7 @@ internal const val BROWSE_HOME = "https://duckduckgo.com/?kl=jp-jp"
  * A text file or Aozora .zip the browser was asked to download, as a book: the
  * first .txt in a zip. Uses the page's cookies; at most 8 MB.
  */
-internal fun downloadBook(url: String, fallbackTitle: String): Doc {
+internal fun downloadBook(url: String, fallbackTitle: String, author: String? = null): Doc {
     val conn = japreader.openHttp(url, readTimeoutMs = 60_000)
     android.webkit.CookieManager.getInstance().getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
     try {
@@ -142,7 +188,7 @@ internal fun downloadBook(url: String, fallbackTitle: String): Doc {
             generateSequence { zip.nextEntry }.firstOrNull { it.name.endsWith(".txt", ignoreCase = true) }
                 ?.let { readLimited(zip) } ?: error("No text file (.txt) in the download.")
         }
-        return bookFromBytes(text, fallbackTitle).copy(url = url)
+        return bookFromBytes(text, fallbackTitle, author).copy(url = url)
     } finally {
         conn.disconnect()
     }

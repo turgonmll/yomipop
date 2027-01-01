@@ -28,6 +28,9 @@ Gradle wrapper; `./install.sh` builds and installs on the user's phone over adb
   terms allow copies for personal use, not overloading it: the next chapter loads only when
   the user taps Next chapter. Shōsetsuka ni Narō (syosetu.com)
   forbids automated access other than its API: never fetch its chapters automatically.
+- Modern books (user's wish 2027-01-01): four CC BY-NC-ND texts are in assets; never edit those
+  files, and the app must stay free. Books without such a licence are downloaded on tap, never
+  put in the repo. The licence can be in the text file's credits and missing on its Aozora card.
 - Plan: 1 skeleton (done), 2 core engine (done; furigana and Anki come with the
   apps that use them),
   3 lookup (selection menu, Share, QS tile, popup, copy auto-popup via the

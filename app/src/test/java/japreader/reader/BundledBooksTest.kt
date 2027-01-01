@@ -9,7 +9,7 @@ import java.io.File
 /** Every story that comes with the app opens cleanly: title off the top, no markup, credits kept. */
 class BundledBooksTest {
     @Test fun allBundledBooksOpen() {
-        for (b in BUNDLED_BOOKS) {
+        for (b in BUNDLED_BOOKS.filter { it.download == null }) {
             val bytes = File("src/main/assets/books/${b.id}.txt").readBytes()
             val doc = bookFromBytes(bytes, b.title, author = b.author)
             assertEquals(b.id, b.title, doc.title)
