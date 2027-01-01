@@ -252,7 +252,10 @@ private val EXTRACT_JS = """
     var picture = '';
     try { picture = meta && meta.content ? new URL(meta.content, location.href).href : ''; } catch (e) {}
     var next = document.querySelector('link[rel="next"]');
-    return JSON.stringify({ ok: true, title: a.title || document.title, site: a.siteName || '', paras: paras, picture: picture,
+    // A Kakuyomu chapter: the novel's name, so the library shows which novel it is from.
+    var novel = location.hostname === 'kakuyomu.jp' ? document.querySelector('h1 a[href^="/works/"]') : null;
+    var site = (novel ? novel.textContent.trim() : '') || a.siteName || '';
+    return JSON.stringify({ ok: true, title: a.title || document.title, site: site, paras: paras, picture: picture,
       next: next ? next.href : '' });
   } catch (e) {
     return JSON.stringify({ ok: false, error: String(e) });
