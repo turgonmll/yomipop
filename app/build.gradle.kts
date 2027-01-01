@@ -14,8 +14,8 @@ android {
         applicationId = "japreader.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.7.0"
     }
     buildTypes {
         // What install.sh builds: shrunk and optimised (Compose is much smoother than

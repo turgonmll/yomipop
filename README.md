@@ -11,7 +11,7 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
 - **Reader**: news from NHK, BBC News Japan, HuffPost Japan, CNN.co.jp and GIGAZINE (a tab
   each, with photos, and stories saved for offline reading for a week), any website (a built-in browser with a Read
   button and a list of sites to read; searches go to DuckDuckGo), books
-  (15 easy Aozora Bunko stories built in; Aozora .zip downloads open as
+  (15 easy Aozora Bunko stories and 4 modern works built in; Aozora .zip downloads open as
   books, with the author's readings as furigana, chapters, "Continue
   reading" and a JLPT level per text), pasted text, shared links and
   .txt files (Shift_JIS, EUC-JP and Aozora Bunko markup handled), with furigana
@@ -31,6 +31,7 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
   keeps stories offline for a week by itself; those stay in the feed. An Aozora
   story's web page or .zip download opens as a book with the author's readings.
   Long books open at once (furigana fills in from where you left off).
+  The app reopens on the screen, and the line, where you left off.
 - **Lyrics**: search for a song by title or artist, or take the one playing in
   your music app, and read it with furigana; saved songs open offline. The text
   comes from [LRCLIB](https://lrclib.net), whose users add it; none is included.
