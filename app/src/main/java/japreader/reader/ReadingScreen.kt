@@ -134,13 +134,16 @@ private fun difficultyColor(rank: Int?): androidx.compose.ui.graphics.Color? {
 /** The word being looked up: which block (0 = title when shown), where it starts, and the result. */
 private data class Selection(val block: Int, val start: Int, val result: LookupResult?)
 
+/** [place]: where you were in the text (paragraph, share of its height), if newer than [doc] says; [onPlace] hears each move. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReadingScreen(
-    doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPage: (String) -> Unit, onNextChapter: (String) -> Unit,
+    doc: Doc, place: Pair<Int, Float>?, onPlace: (Pair<Int, Float>) -> Unit, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPage: (String) -> Unit, onNextChapter: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val start = remember(doc.id) { place ?: (doc.position to doc.offset) }
+    val currentOnPlace by androidx.compose.runtime.rememberUpdatedState(onPlace)
     var fontSize by remember { mutableStateOf(ReaderPrefs.fontSize(context)) }
     var furiganaMode by remember { mutableStateOf(ReaderPrefs.furiganaMode(context)) }
     var commonTop by remember { mutableStateOf(ReaderPrefs.commonTop(context)) }
@@ -179,7 +182,7 @@ fun ReadingScreen(
             }
         }
         val out = arrayOfNulls<List<Word>>(blocks.size)
-        val from = (doc.position - 3).coerceIn(0, blocks.size)
+        val from = (start.first - 3).coerceIn(0, blocks.size)
         for (chunk in ((from until blocks.size) + (0 until from)).chunked(40)) {
             val split = Engine.words(chunk.map { blocks[it] })
             withContext(Dispatchers.Default) { chunk.forEachIndexed { n, i -> out[i] = wordsOf(i, split[n]) } }
@@ -207,33 +210,38 @@ fun ReadingScreen(
             else -> w.map { block -> block?.map { if ((rankOf(it) ?: Int.MAX_VALUE) <= commonTop) plain(it) else it } }
         }
     }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = doc.position)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = start.first)
     /** Where you are: the paragraph at the top, and how far into it (0–1 of its height). */
-    fun place(): Pair<Int, Float> {
+    fun here(): Pair<Int, Float> {
         val i = listState.firstVisibleItemIndex
         val size = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }?.size ?: 0
         return i to if (size > 0) (listState.firstVisibleItemScrollOffset.toFloat() / size).coerceIn(0f, 1f) else 0f
     }
     // Back to the exact line: once the paragraph is laid out, scroll as far into it as you were
     // (a share of its height, so it still fits after a text size change).
-    var placed by remember(doc.id) { mutableStateOf(doc.offset <= 0f) }
+    var placed by remember(doc.id) { mutableStateOf(start.second <= 0f) }
     if (!placed && words != null) LaunchedEffect(doc.id) {
-        val item = snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == doc.position } }
+        val item = snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == start.first } }
             .first { it != null }!!
-        listState.scrollToItem(doc.position, (doc.offset * item.size).toInt())
+        listState.scrollToItem(start.first, (start.second * item.size).toInt())
         placed = true
     }
 
+    // For every text, saved or not: kept with the screen, so the app reopens at this line.
+    LaunchedEffect(doc.id) {
+        snapshotFlow { if (placed && listState.layoutInfo.visibleItemsInfo.isNotEmpty()) here() else null }
+            .collectLatest { if (it != null) currentOnPlace(it) }
+    }
     if (doc.saved) LaunchedEffect(doc.id) { Library.markRead(doc.id) }
     if (doc.saved) LaunchedEffect(doc.id) {
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }.collectLatest {
             delay(800)
-            if (placed) place().let { (i, f) -> Library.setPosition(doc.id, i, f) }
+            if (placed) here().let { (i, f) -> Library.setPosition(doc.id, i, f) }
         }
     }
     // Also on leaving, so a quick Back right after scrolling is not lost.
     if (doc.saved) androidx.compose.runtime.DisposableEffect(doc.id) {
-        onDispose { if (placed) place().let { (i, f) -> Library.setPosition(doc.id, i, f) } }
+        onDispose { if (placed) here().let { (i, f) -> Library.setPosition(doc.id, i, f) } }
     }
 
     /** Look up the word a tap at [index] of block [block] lands in (from its start, not the tapped character). */

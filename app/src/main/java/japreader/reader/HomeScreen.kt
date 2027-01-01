@@ -106,20 +106,20 @@ internal val SECTIONS = listOf(
  */
 @Composable
 internal fun HomeScreen(
-    section: androidx.compose.runtime.MutableState<Int>, open: (Doc) -> Unit, openUrl: (String) -> Unit, paste: () -> Unit,
+    place: HomePlace, open: (Doc) -> Unit, openUrl: (String) -> Unit, paste: () -> Unit,
     browse: () -> Unit, openPage: (String) -> Unit, review: () -> Unit,
 ) {
-    var tab by section
+    var tab by place.section
     // Library's shelves: 0 Books, 1 Web (saved pages), 2 Texts (pasted text, .txt files), 3 News (saved stories).
-    var shelf by rememberSaveable { mutableStateOf(0) }
+    var shelf by place.shelf
     var addMenu by remember { mutableStateOf(false) }
     var urlDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     // Index into News.SITES (0 NHK), and into News.nhkTabs (0 = All).
-    var source by rememberSaveable { mutableStateOf(0) }
-    var feedIndex by rememberSaveable { mutableStateOf(0) }
+    var source by place.source
+    var feedIndex by place.feed
     var newsRefresh by remember { mutableStateOf(0) }
     var fileError by remember { mutableStateOf<String?>(null) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -238,7 +238,7 @@ internal fun HomeScreen(
                         NewsList(if (source == 0) News.nhkTabs else News.SITES[source].feeds, if (source == 0) feedIndex else 0,
                             { feedIndex = it }, newsRefresh, openUrl)
                     }
-                    2 -> SearchScreen()
+                    2 -> SearchScreen(place.query)
                     3 -> WordsScreen()
                     else -> LyricsScreen(open, openPage)
                 }

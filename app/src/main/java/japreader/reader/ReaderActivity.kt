@@ -23,81 +23,115 @@ import japreader.Engine
 import japreader.core.text.TextFile
 import japreader.ui.AppTheme
 
-private sealed interface Screen {
+internal sealed interface Screen {
     data object Home : Screen
     /** [id]: each new Paste screen starts empty instead of showing the last one's text. */
-    data class Paste(val id: Long = System.nanoTime()) : Screen
+    data class Paste(val id: Long = System.nanoTime()) : Screen {
+        /** What is typed so far. */
+        var title = ""
+        var text = ""
+    }
     data class Load(val url: String) : Screen
-    data class Read(val doc: Doc) : Screen
-    data class Web(val url: String, val note: String? = null) : Screen
+    data class Read(val doc: Doc) : Screen {
+        /** Where you are now: paragraph and how far into it. Null: still where [doc] says. */
+        var place: Pair<Int, Float>? = null
+    }
+    data class Web(val url: String, val note: String? = null) : Screen {
+        /** The page you are on now, after following links from [url]. */
+        var current = url
+    }
     data object Review : Screen
 }
 
+/** What the start screen shows: indexes into [SECTIONS], [SHELVES], [News.SITES] and [News.nhkTabs], and the search words. */
+internal class HomePlace {
+    val section = mutableStateOf(0)
+    val shelf = mutableStateOf(0)
+    val source = mutableStateOf(0)
+    val feed = mutableStateOf(0)
+    val query = mutableStateOf("")
+}
+
 /**
- * The screens as JSON, so they survive Android ending the app in the background
- * (an unsaved shared text included). Kept in the cache folder, not the Bundle,
- * because a long article can be larger than a Bundle may be.
+ * The screens as JSON, so the app opens where you left off, also after it was closed
+ * (an unsaved shared text included). A file, not the Bundle: that is gone once the app
+ * is closed, and a long article can be larger than a Bundle may be.
  */
-private object ScreenStore {
-    fun write(file: java.io.File, stack: List<Screen>) {
+internal object ScreenStore {
+    fun write(file: java.io.File, stack: List<Screen>, home: HomePlace) {
         val a = org.json.JSONArray()
         for (s in stack) a.put(
             when (s) {
                 Screen.Home -> org.json.JSONObject().put("type", "home")
-                is Screen.Paste -> org.json.JSONObject().put("type", "paste").put("id", s.id)
+                is Screen.Paste -> org.json.JSONObject().put("type", "paste").put("id", s.id).put("title", s.title).put("text", s.text)
                 is Screen.Load -> org.json.JSONObject().put("type", "load").put("url", s.url)
-                is Screen.Read -> org.json.JSONObject().put("type", "read").put("doc", Library.toJson(s.doc))
-                is Screen.Web -> org.json.JSONObject().put("type", "web").put("url", s.url).put("note", s.note ?: "")
+                is Screen.Read -> org.json.JSONObject().put("type", "read").put("doc", Library.toJson(
+                    s.place?.let { (i, f) -> s.doc.copy(position = i, offset = f) } ?: s.doc))
+                is Screen.Web -> org.json.JSONObject().put("type", "web").put("url", s.current).put("note", s.note ?: "")
                 Screen.Review -> org.json.JSONObject().put("type", "review")
             },
         )
-        japreader.writeSafely(file, a.toString())
+        val o = org.json.JSONObject().put("screens", a)
+            .put("section", home.section.value).put("shelf", home.shelf.value)
+            .put("source", home.source.value).put("feed", home.feed.value).put("query", home.query.value)
+        japreader.writeSafely(file, o.toString())
     }
 
-    fun read(file: java.io.File): List<Screen>? = runCatching {
-        val a = org.json.JSONArray(file.readText())
-        List(a.length()) { i ->
+    /** The saved screens, with [home] set to match; null (and [home] untouched) if there are none. */
+    fun read(file: java.io.File, home: HomePlace): List<Screen>? = runCatching {
+        val root = org.json.JSONObject(file.readText())
+        val a = root.getJSONArray("screens")
+        val screens = List(a.length()) { i ->
             val o = a.getJSONObject(i)
             when (o.getString("type")) {
-                "paste" -> Screen.Paste(o.getLong("id"))
+                "paste" -> Screen.Paste(o.getLong("id")).apply { title = o.optString("title"); text = o.optString("text") }
                 "load" -> Screen.Load(o.getString("url"))
                 "read" -> Screen.Read(Library.fromJson(o.getJSONObject("doc")))
                 "web" -> Screen.Web(o.getString("url"), o.optString("note").ifEmpty { null })
                 "review" -> Screen.Review
                 else -> Screen.Home
             }
-        }.takeIf { it.firstOrNull() == Screen.Home }
+        }
+        if (screens.firstOrNull() != Screen.Home) return null
+        // A newer version may have fewer tabs than the one that wrote the file.
+        home.section.value = root.optInt("section").coerceIn(0, SECTIONS.lastIndex)
+        home.shelf.value = root.optInt("shelf").coerceIn(0, SHELVES.lastIndex)
+        home.source.value = root.optInt("source").coerceIn(0, News.SITES.lastIndex)
+        home.feed.value = root.optInt("feed").coerceIn(0, News.nhkTabs.lastIndex)
+        home.query.value = root.optString("query")
+        screens
     }.getOrNull()
 }
 
 /** YomiPop: saved texts, NHK news, pasted text and web pages, with furigana and tap-to-look-up. */
 class ReaderActivity : ComponentActivity() {
-    private val stack = mutableStateListOf<Screen>(Screen.Home)
-    /** Which section of the start screen shows (0 Library, 1 News, 2 Search, 3 Words, 4 Lyrics). */
-    private val section = mutableStateOf(0)
+    internal val stack = mutableStateListOf<Screen>(Screen.Home)
+    internal val home = HomePlace()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        savedInstanceState?.let {
-            section.value = it.getInt("section")
-            ScreenStore.read(screensFile())?.let { saved -> stack.clear(); stack.addAll(saved) }
-        }
+        // Open where you left off. The file is removed until the next onStop writes it again:
+        // if a screen makes the app crash, the next start is a clean one.
+        ScreenStore.read(screensFile(), home)?.let { saved -> stack.clear(); stack.addAll(saved) }
+        screensFile().delete()
         // Load the word splitter now, so the first text opens quickly.
         Thread { Engine.furigana }.start()
         News.init(this)
-        // Only a fresh start handles the intent: after recreation it was handled already.
-        if (savedInstanceState == null) handle(intent)
-        setContent { AppTheme { ReaderApp(stack, section) } }
+        // Only a fresh start handles the intent: after recreation, or when opened from the
+        // recent apps list (which sends the old intent again), it was handled already.
+        val fromRecents = intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) handle(intent)
+        setContent { AppTheme { ReaderApp(stack, home) } }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putInt("section", section.value)
-        ScreenStore.write(screensFile(), stack)
+    override fun onStop() {
+        super.onStop()
+        ScreenStore.write(screensFile(), stack, home)
     }
 
-    private fun screensFile() = java.io.File(cacheDir, "screens.json")
+    /** Not in backups: it can hold a shared text or the web page you were on. */
+    private fun screensFile() = java.io.File(noBackupFilesDir, "screens.json")
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -109,7 +143,7 @@ class ReaderActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         // "section": open the start screen at News etc. (for shortcuts: am start ... --ei section 1).
         if (intent?.hasExtra(EXTRA_SECTION) == true) {
-            section.value = intent.getIntExtra(EXTRA_SECTION, 0).coerceIn(0, SECTIONS.lastIndex)
+            home.section.value = intent.getIntExtra(EXTRA_SECTION, 0).coerceIn(0, SECTIONS.lastIndex)
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
         }
         if (intent?.action != Intent.ACTION_SEND) return
@@ -178,7 +212,7 @@ private fun stateKey(index: Int, s: Screen) = "$index:" + when (s) {
 }
 
 @Composable
-private fun ReaderApp(stack: MutableList<Screen>, section: androidx.compose.runtime.MutableState<Int>) {
+private fun ReaderApp(stack: MutableList<Screen>, home: HomePlace) {
     val holder = rememberSaveableStateHolder()
     val screen = stack.last()
     fun back() {
@@ -193,19 +227,19 @@ private fun ReaderApp(stack: MutableList<Screen>, section: androidx.compose.runt
         stack[stack.lastIndex] = s
     }
     androidx.compose.foundation.layout.Box {
-        holder.SaveableStateProvider(stateKey(stack.lastIndex, screen)) { Screen(screen, stack, section, ::back, ::replaceTop) }
+        holder.SaveableStateProvider(stateKey(stack.lastIndex, screen)) { Screen(screen, stack, home, ::back, ::replaceTop) }
         NewsPrefetcher()
     }
 }
 
 @Composable
 private fun Screen(
-    screen: Screen, stack: MutableList<Screen>, section: androidx.compose.runtime.MutableState<Int>,
+    screen: Screen, stack: MutableList<Screen>, home: HomePlace,
     back: () -> Unit, replaceTop: (Screen) -> Unit,
 ) {
     when (screen) {
         Screen.Home -> HomeScreen(
-            section,
+            home,
             open = { stack += Screen.Read(it) },
             openUrl = { stack += Screen.Load(it) },
             paste = { stack += Screen.Paste() },
@@ -213,7 +247,7 @@ private fun Screen(
             openPage = { stack += Screen.Web(it) },
             review = { stack += Screen.Review },
         )
-        is Screen.Paste -> PasteScreen(onBack = back, onRead = { replaceTop(Screen.Read(Library.save(it))) })
+        is Screen.Paste -> PasteScreen(screen, onBack = back, onRead = { replaceTop(Screen.Read(Library.save(it))) })
         is Screen.Load -> LoadScreen(
             screen.url, onBack = back,
             onLoaded = { doc ->
@@ -225,7 +259,8 @@ private fun Screen(
             onNeedsYou = { replaceTop(Screen.Web(screen.url, it)) },
         )
         is Screen.Read -> ReadingScreen(
-            screen.doc, onBack = back, onSaved = { replaceTop(Screen.Read(it)) },
+            screen.doc, screen.place, onPlace = { screen.place = it }, onBack = back,
+            onSaved = { saved -> replaceTop(Screen.Read(saved).also { it.place = screen.place }) },
             onOpenPage = { stack += Screen.Web(it) },
             onNextChapter = { url ->
                 // A chapter you saved opens from the library: no network, and at your place in it.
@@ -234,10 +269,10 @@ private fun Screen(
             },
         )
         Screen.Review -> japreader.lookup.ReviewScreen(onBack = back)
-        is Screen.Web -> WebPageScreen(screen.url, screen.note, onClose = back, onRead = { doc ->
+        is Screen.Web -> WebPageScreen(screen.current, screen.note, onPage = { screen.current = it }, onClose = back, onRead = { doc ->
             val prev = stack.getOrNull(stack.lastIndex - 1)
             // Only the same page replaces the text; a different story read from here opens on its own.
-            if (prev is Screen.Read && samePage(prev.doc.url, doc.url ?: screen.url)) {
+            if (prev is Screen.Read && samePage(prev.doc.url, doc.url ?: screen.current)) {
                 // Re-read the same page (e.g. after signing in): replace the text, keep it saved if it was.
                 back()
                 val merged = doc.copy(id = prev.doc.id, created = prev.doc.created, saved = prev.doc.saved)

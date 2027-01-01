@@ -40,10 +40,11 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PasteScreen(onBack: () -> Unit, onRead: (Doc) -> Unit) {
+internal fun PasteScreen(draft: Screen.Paste, onBack: () -> Unit, onRead: (Doc) -> Unit) {
     val context = LocalContext.current
-    var title by rememberSaveable { mutableStateOf("") }
-    var text by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf(draft.title) }
+    var text by rememberSaveable { mutableStateOf(draft.text) }
+    androidx.compose.runtime.SideEffect { draft.title = title; draft.text = text }
     Scaffold(
         topBar = {
             TopAppBar(

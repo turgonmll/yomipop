@@ -43,12 +43,12 @@ import kotlinx.coroutines.launch
  * A plain in-app browser: browse any site (☰ Library → + → Browse the web), sign in
  * to a site (such as NHK ONE) or get past its checks yourself. Its cookies are kept
  * and shared with the hidden article loader. "Read" pulls the text out of the page
- * you are on. [url] empty: start with the address bar, nothing loaded.
+ * you are on. [onPage] hears each page you move to. [url] empty: start with the address bar, nothing loaded.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebPageScreen(url: String, note: String?, onClose: () -> Unit, onRead: (Doc) -> Unit) {
+fun WebPageScreen(url: String, note: String?, onPage: (String) -> Unit, onClose: () -> Unit, onRead: (Doc) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
@@ -103,6 +103,10 @@ fun WebPageScreen(url: String, note: String?, onClose: () -> Unit, onRead: (Doc)
                 }
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     loading = true; message = null; address = url; hasPage = true
+                }
+                // Also when a page changes its address without loading anew.
+                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                    if (url.startsWith("http://") || url.startsWith("https://")) onPage(url)
                 }
                 override fun onPageFinished(view: WebView, url: String) {
                     loading = false; title = view.title.orEmpty(); canGoBack = view.canGoBack()

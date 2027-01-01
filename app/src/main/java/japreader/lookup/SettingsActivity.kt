@@ -117,8 +117,8 @@ class SettingsActivity : ComponentActivity() {
 
 /** Type or paste Japanese to look it up (Search, on YomiPop's main screen). */
 @Composable
-fun SearchScreen() {
-    var query by rememberSaveable { mutableStateOf("") }
+fun SearchScreen(words: androidx.compose.runtime.MutableState<String>) {
+    var query by words
     Column(Modifier.fillMaxSize().padding(16.dp).imePadding()) {
         OutlinedTextField(
             value = query,
