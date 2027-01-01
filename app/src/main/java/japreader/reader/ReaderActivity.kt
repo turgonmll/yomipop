@@ -215,12 +215,23 @@ private fun Screen(
         )
         is Screen.Paste -> PasteScreen(onBack = back, onRead = { replaceTop(Screen.Read(Library.save(it))) })
         is Screen.Load -> LoadScreen(
-            screen.url, onBack = back, onLoaded = { replaceTop(Screen.Read(it)) },
+            screen.url, onBack = back,
+            onLoaded = { doc ->
+                // The next chapter takes the place of the one it was opened from, so Back leaves the novel.
+                val prev = stack.getOrNull(stack.lastIndex - 1)
+                if (prev is Screen.Read && prev.doc.next == screen.url) back()
+                replaceTop(Screen.Read(doc))
+            },
             onNeedsYou = { replaceTop(Screen.Web(screen.url, it)) },
         )
         is Screen.Read -> ReadingScreen(
             screen.doc, onBack = back, onSaved = { replaceTop(Screen.Read(it)) },
             onOpenPage = { stack += Screen.Web(it) },
+            onNextChapter = { url ->
+                // A chapter you saved opens from the library: no network, and at your place in it.
+                val saved = Library.docs.value.firstOrNull { it.url == url }
+                if (saved != null) replaceTop(Screen.Read(saved)) else stack += Screen.Load(url)
+            },
         )
         Screen.Review -> japreader.lookup.ReviewScreen(onBack = back)
         is Screen.Web -> WebPageScreen(screen.url, screen.note, onClose = back, onRead = { doc ->

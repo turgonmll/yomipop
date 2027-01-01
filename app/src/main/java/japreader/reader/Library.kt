@@ -38,6 +38,8 @@ data class Doc(
     val headings: List<Int> = emptyList(),
     /** When you last opened it (for "Continue reading"); 0 = never. */
     val lastRead: Long = 0,
+    /** The address of the next chapter (Kakuyomu novels), for the button at the end. */
+    val next: String? = null,
 ) {
     /** What the library list shows as the name. */
     val displayTitle: String get() = title.ifBlank { paragraphs.firstOrNull()?.take(40) ?: "" }
@@ -143,6 +145,7 @@ object Library {
         .put("site", d.site ?: JSONObject.NULL).put("created", d.created)
         .put("position", d.position).put("offset", d.offset.toDouble()).put("paragraphs", JSONArray(d.paragraphs))
         .put("picture", d.picture ?: JSONObject.NULL).put("saved", d.saved).put("book", d.book)
+        .put("next", d.next ?: JSONObject.NULL)
         .put("lastRead", d.lastRead).put("headings", JSONArray(d.headings))
         .put("ruby", JSONObject().apply {
             for ((p, spans) in d.ruby) put(p.toString(), JSONArray(spans.map { JSONArray(listOf(it.start, it.end, it.reading)) }))
@@ -163,6 +166,7 @@ object Library {
             picture = o.optString("picture").takeIf { !o.isNull("picture") && it.startsWith("http") },
             book = o.optBoolean("book", false),
             lastRead = o.optLong("lastRead"),
+            next = o.optString("next").takeIf { !o.isNull("next") && it.startsWith("https://") },
             headings = o.optJSONArray("headings")?.let { a -> List(a.length()) { a.getInt(it) } }.orEmpty(),
             ruby = o.optJSONObject("ruby")?.let { r ->
                 r.keys().asSequence().associate { k ->

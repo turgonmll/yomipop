@@ -210,3 +210,14 @@ private fun withReadings(w: japreader.core.furigana.Word, spans: List<japreader.
     plain(cur, w.start + w.text.length)
     return out
 }
+
+private val KAKUYOMU_CHAPTER = Regex("""https://kakuyomu\.jp/works/(\d+)/episodes/\d+""")
+
+/**
+ * [next] (the page's own "next" link) if it is the next chapter of the Kakuyomu novel
+ * [page] belongs to. Other sites use that link for other things, such as page 2 of a list.
+ */
+internal fun nextChapter(page: String, next: String?): String? {
+    val novel = KAKUYOMU_CHAPTER.matchEntire(page.substringBefore('?').substringBefore('#'))?.groupValues?.get(1) ?: return null
+    return next?.takeIf { KAKUYOMU_CHAPTER.matchEntire(it)?.groupValues?.get(1) == novel }
+}

@@ -122,7 +122,7 @@ private suspend fun debugDump(view: WebView) {
 /** [aozora]: an Aozora Bunko story page's text in Aozora notation, read as a book. */
 private class Extracted(
     val title: String, val site: String?, val paragraphs: List<String>, val gate: String? = null, val picture: String? = null,
-    val aozora: String? = null,
+    val aozora: String? = null, val next: String? = null,
 ) {
     val length = aozora?.length ?: paragraphs.sumOf { it.length }
 
@@ -135,6 +135,7 @@ private class Extracted(
         return Doc.fromText("", cleanTitle(title), url.ifEmpty { null }, site).copy(
             paragraphs = (News.siteOf(url)?.tidy?.invoke(paragraphs, cleanTitle(title)) ?: paragraphs).flatMap { Doc.splitLong(it) },
             picture = picture ?: News.pictures[url]?.takeIf { it.isNotEmpty() },
+            next = nextChapter(url, next),
         )
     }
 }
@@ -161,6 +162,7 @@ private fun parse(json: String?): Extracted? {
         o.optString("site").trim().ifEmpty { null },
         List(paras.length()) { paras.getString(it) },
         picture = o.optString("picture").takeIf { it.startsWith("http") },
+        next = o.optString("next"),
     )
 }
 
@@ -249,7 +251,9 @@ private val EXTRACT_JS = """
     var meta = document.querySelector('meta[property="og:image"], meta[name="og:image"], meta[name="twitter:image"]');
     var picture = '';
     try { picture = meta && meta.content ? new URL(meta.content, location.href).href : ''; } catch (e) {}
-    return JSON.stringify({ ok: true, title: a.title || document.title, site: a.siteName || '', paras: paras, picture: picture });
+    var next = document.querySelector('link[rel="next"]');
+    return JSON.stringify({ ok: true, title: a.title || document.title, site: a.siteName || '', paras: paras, picture: picture,
+      next: next ? next.href : '' });
   } catch (e) {
     return JSON.stringify({ ok: false, error: String(e) });
   }

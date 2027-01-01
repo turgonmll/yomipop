@@ -136,7 +136,9 @@ private data class Selection(val block: Int, val start: Int, val result: LookupR
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPage: (String) -> Unit) {
+fun ReadingScreen(
+    doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPage: (String) -> Unit, onNextChapter: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fontSize by remember { mutableStateOf(ReaderPrefs.fontSize(context)) }
@@ -472,6 +474,14 @@ fun ReadingScreen(doc: Doc, onBack: () -> Unit, onSaved: (Doc) -> Unit, onOpenPa
                             Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                         )
+                    }
+                    doc.next?.let { next ->
+                        item {
+                            androidx.compose.material3.Button(
+                                onClick = { onNextChapter(next) },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                            ) { Text("Next chapter") }
+                        }
                     }
                     doc.url?.takeIf { !doc.book && !lyrics }?.let { url -> item { Box(Modifier.padding(horizontal = 20.dp)) { PartialStoryHint(doc, url, onOpenPage) } } }
                 }
