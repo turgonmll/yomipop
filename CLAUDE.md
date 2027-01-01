@@ -24,6 +24,9 @@ Gradle wrapper; `./install.sh` builds and installs on the user's phone over adb
 - News sites: `News.SITES`. Respect each robots.txt Crawl-delay (CNN 5 s; GIGAZINE 100 s, so
   its stories load only when opened). ITmedia's RSS conditions want apps to ask first
   and forbid trimming its content: only a bookmark in the in-app browser, no feed.
+- Newer books (2027-01-01): Kakuyomu and Tadoku are bookmarks in the in-app browser. Kakuyomu's
+  terms allow copies for personal use, not overloading it. Shōsetsuka ni Narō (syosetu.com)
+  forbids automated access other than its API: never fetch its chapters automatically.
 - Plan: 1 skeleton (done), 2 core engine (done; furigana and Anki come with the
   apps that use them),
   3 lookup (selection menu, Share, QS tile, popup, copy auto-popup via the

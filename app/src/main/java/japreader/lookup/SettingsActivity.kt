@@ -337,7 +337,7 @@ private fun HelpScreen() {
         HelpItem(
             "Reading websites",
             "Web (top bar) → Browse the web, or + → Browse the web, opens DuckDuckGo; the list button has sites to read " +
-                "(Aozora Bunko, folktales, NHK News Web Easy, ITmedia NEWS). On any page, tap Read to read it with furigana; " +
+                "(Aozora Bunko, folktales, Tadoku easy readers, Kakuyomu web novels, NHK News Web Easy, ITmedia NEWS). On any page, tap Read to read it with furigana; " +
                 "Back returns you to the page. An Aozora story (its web page or its .zip download) opens as a book.",
         )
         HelpItem(

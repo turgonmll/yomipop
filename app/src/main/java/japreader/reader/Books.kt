@@ -118,6 +118,8 @@ internal val BOOKMARKS = listOf(
     "DuckDuckGo (search)" to BROWSE_HOME,
     "Aozora Bunko 青空文庫 (free classics)" to "https://www.aozora.gr.jp/",
     "Fukumusume 福娘童話集 (folktales for children)" to "https://hukumusume.com/",
+    "Tadoku たどく (free easy readers, PDF)" to "https://tadoku.org/japanese/free-books/",
+    "Kakuyomu カクヨム (new web novels)" to "https://kakuyomu.jp/",
     "NHK News Web Easy (news in easy Japanese)" to "https://news.web.nhk/news/easy/",
     "ITmedia NEWS (tech news)" to "https://www.itmedia.co.jp/news/",
     "Japanese Wikipedia" to "https://ja.m.wikipedia.org/",
