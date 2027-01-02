@@ -169,7 +169,10 @@ private fun RecentLookups(onPick: (String) -> Unit) {
 }
 
 /** One-tap downloads; [titlePrefix] matches the dictionary's own title once installed. */
-private class Download(val name: String, val titlePrefix: String, val about: String, val url: String)
+private class Download(
+    val name: String, val titlePrefix: String, val about: String, val url: String,
+    val keepTerm: (japreader.core.dict.TermRow) -> Boolean = { true },
+)
 
 // Small ones first, so "Get standard dictionaries" gives kanji and frequency within a minute.
 private val DOWNLOADS = listOf(
@@ -188,6 +191,13 @@ private val DOWNLOADS = listOf(
         "English meanings with example sentences and notes. 39 MB download, about 200 MB " +
             "and 5–6 minutes to import.",
         "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip",
+    ),
+    // After Jitendex, so a name never comes before an ordinary word.
+    Download(
+        "Foreign names (JMnedict)", "JMnedict",
+        "People, places and companies written in katakana (ゼレンスキー, ホンダ). 11 MB download; only the 79,000 katakana names are kept.",
+        "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip",
+        japreader.core.dict.YomitanImporter::isKatakanaName,
     ),
 )
 
@@ -209,7 +219,7 @@ private fun DictionariesScreen(dictionaries: List<DictionaryInfo>, displayName: 
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        for (d in downloads) Engine.importFromUrl(d.url, d.name)
+        for (d in downloads) Engine.importFromUrl(d.url, d.name, d.keepTerm)
     }
     fun installed(d: Download) = dictionaries.any { it.title.startsWith(d.titlePrefix) }
     val missing = DOWNLOADS.filter { !installed(it) && it.name !in queue }
@@ -372,7 +382,8 @@ private fun HelpScreen() {
         HelpItem(
             "Better results",
             "In Dictionaries, Jitendex adds example sentences and notes, and Word frequency ranks results " +
-                "by how common they are. It also lets YomiPop show furigana only on less common words.",
+                "by how common they are. It also lets YomiPop show furigana only on less common words. " +
+                "Foreign names finds names in katakana.",
         )
     }
 }

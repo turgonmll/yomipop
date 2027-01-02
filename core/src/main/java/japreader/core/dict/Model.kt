@@ -19,7 +19,10 @@ data class DictionaryInfo(
     val priority: Int = 0,
     val enabled: Boolean = true,
     val termCount: Int = 0,
-)
+) {
+    /** JMnedict: names of people, places and companies, not words. */
+    val isNames: Boolean get() = title.startsWith("JMnedict")
+}
 
 /** One row of a term bank: one (expression, reading) with its definitions. */
 data class TermRow(

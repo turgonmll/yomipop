@@ -15,6 +15,25 @@ class ExtraDictionariesTest {
     private val jitendex = File(TestData.root, "testdata/jitendex-yomitan.zip")
     private val jpdb = File(TestData.root, "testdata/JPDB_freq.zip")
 
+    @Test fun katakanaNames() {
+        val zip = File(TestData.root, "testdata/JMnedict.zip")
+        assumeTrue(zip.exists() && TestData.jmdictZip.exists())
+        val store = InMemoryTermStore()
+        YomitanImporter(store).import(TestData.jmdictZip)
+        YomitanImporter(store).import(zip, YomitanImporter::isKatakanaName)
+        assertTrue("no kanji names", store.findTerms(listOf("山田")).none { it.second.dictionaryId == store.dictionaries().last().id })
+        val lookup = Lookup(store, TestData.deinflector)
+        fun tap(text: String, at: Int) = lookup.lookupAt(text, at, listOf(0)).let { (s, r) -> text.substring(s, s + r.matchedLength) to r.results }
+        for ((text, at, name) in listOf(Triple("ゼレンスキー大統領", 4, "ゼレンスキー"), Triple("アランフェス", 4, "アランフェス"), Triple("トヨタカード", 1, "トヨタ"))) {
+            val (marked, results) = tap(text, at)
+            assertEquals(name, marked)
+            assertEquals(name, results.first().expression)
+        }
+        // Ordinary words keep their first meaning and are not cut into names.
+        assertTrue(Glossary.glossText(tap("トランプ", 0).second.first().senses.first().row.glossaryJson).contains("card"))
+        assertEquals("アプリ", tap("スマートフォンアプリ", 8).first)
+    }
+
     @Test fun jitendexWithFrequencies() {
         assumeTrue(jitendex.exists() && jpdb.exists())
         val store = InMemoryTermStore()

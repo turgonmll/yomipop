@@ -22,7 +22,7 @@ any app. The name: 読み (yomi, reading) + pop, for the popup.
   size and line spacing.
 - **Dictionaries**: standard Yomitan dictionary files. "Get standard
   dictionaries" downloads Jitendex, KANJIDIC (kanji meanings and readings under
-  each result) and the JPDB frequency list in the background, with progress in a
+  each result), the JPDB frequency list and JMnedict's katakana names in the background, with progress in a
   notification; or import any Yomitan .zip. Conjugated words are
   found from their dictionary form (食べさせられた → 食べる), and spellings of
   one entry are shown as one result.
@@ -193,6 +193,8 @@ Dictionaries the app downloads when you ask (not included here):
   Yomitan builds from [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
 - [Jitendex](https://jitendex.org), CC BY-SA 4.0, built from the EDRDG's
   [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html).
+- [JMnedict](https://www.edrdg.org/enamdict/enamdict_doc.html) by the same group,
+  CC BY-SA 4.0, also from jmdict-yomitan; only its names in katakana are kept.
 - The JPDB frequency list from
   [Kuuuube/yomitan-dictionaries](https://github.com/Kuuuube/yomitan-dictionaries).
 

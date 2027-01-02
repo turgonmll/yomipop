@@ -1,5 +1,6 @@
 package japreader.core.dict
 
+import japreader.core.text.JapaneseText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,8 +25,11 @@ class DictionaryImportException(message: String, cause: Throwable? = null) : Exc
  */
 class YomitanImporter(private val sink: DictionarySink) {
 
-    /** [onProgress] gets (files done, files total). Returns the new dictionary's id. */
-    fun import(zipFile: File, onProgress: (Int, Int) -> Unit = { _, _ -> }): Long {
+    /**
+     * [onProgress] gets (files done, files total). Terms that [keepTerm] refuses are not
+     * stored. Returns the new dictionary's id.
+     */
+    fun import(zipFile: File, keepTerm: (TermRow) -> Boolean = { true }, onProgress: (Int, Int) -> Unit = { _, _ -> }): Long {
         ZipFile(zipFile).use { zip ->
             val entries = zip.entries().toList().filter { !it.isDirectory }
             // index.json at the top, or in one folder when the zip wraps everything in one.
@@ -49,7 +53,7 @@ class YomitanImporter(private val sink: DictionarySink) {
                     zip.getInputStream(entry).use { input ->
                         forEachBatch(input, name) { batch ->
                             when (bankKind(name)) {
-                                "term_bank" -> sink.addTerms(dictId, batch.map { parseTerm(it, name) })
+                                "term_bank" -> sink.addTerms(dictId, batch.map { parseTerm(it, name) }.filter(keepTerm))
                                 "term_meta_bank" -> sink.addTermMeta(dictId, batch.map { parseTermMeta(it, name) })
                                 "tag_bank" -> sink.addTags(dictId, batch.map { parseTag(it, name) })
                                 "kanji_bank" -> sink.addKanji(dictId, batch.map { parseKanji(it, name) })
@@ -174,11 +178,14 @@ class YomitanImporter(private val sink: DictionarySink) {
 
     private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.content
 
-    private companion object {
-        const val BATCH = 2000
-        val BANK_FILE = Regex("""(term_bank|term_meta_bank|tag_bank|kanji_bank|kanji_meta_bank)_\d+\.json""")
-        fun bankKind(name: String) = name.substringAfterLast('/').substringBeforeLast('_')
-        fun bankNumber(name: String) = name.substringAfterLast('_').removeSuffix(".json").toIntOrNull() ?: 0
+    companion object {
+        /** For JMnedict: only names in katakana. Its 600,000 kanji names would crowd ordinary words. */
+        fun isKatakanaName(row: TermRow) = row.expression.all { JapaneseText.inKatakanaWord(it) || it == '・' }
+
+        private const val BATCH = 2000
+        private val BANK_FILE = Regex("""(term_bank|term_meta_bank|tag_bank|kanji_bank|kanji_meta_bank)_\d+\.json""")
+        private fun bankKind(name: String) = name.substringAfterLast('/').substringBeforeLast('_')
+        private fun bankNumber(name: String) = name.substringAfterLast('_').removeSuffix(".json").toIntOrNull() ?: 0
     }
 }
 

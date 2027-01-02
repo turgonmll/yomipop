@@ -38,6 +38,52 @@ class LookupTest {
         assertEquals("食べる", top("たべた").expression)
     }
 
+    /** What a tap on [char] in [text] finds, with the text marked. */
+    private fun tap(text: String, char: Int): Pair<String, String?> {
+        val (start, r) = lookup.lookupAt(text, char, furigana.words(text).map { it.start })
+        return text.substring(start, start + r.matchedLength) to r.results.firstOrNull()?.reading
+    }
+    private val furigana by lazy { japreader.core.furigana.Furigana() }
+
+    @Test fun tapsInsideKatakanaCompounds() {
+        assertEquals("アプリ" to "アプリ", tap("スマートフォンアプリ", 9))
+        assertEquals("スマートフォン" to "スマートフォン", tap("スマートフォンアプリ", 3))
+        assertEquals("スタジアム" to "スタジアム", tap("サッカースタジアムで", 5))
+        assertEquals("サイバーセキュリティー" to "サイバーセキュリティー", tap("サイバーセキュリティー", 10))
+    }
+
+    @Test fun unknownKatakanaNamesAreNotCutUp() {
+        for (i in 0..5) assertEquals("ゼレンスキー" to null, tap("ゼレンスキー大統領", i))
+        for (i in 0..3) assertEquals("プーチン" to null, tap("プーチン大統領", i))
+        // A second tap still reaches the parts.
+        val (start, r) = lookup.lookupTap("ゼレンスキー", 3, listOf(0), 0..5)
+        assertEquals(3 to "スキー", start to r.results.first().reading)
+    }
+
+    @Test fun drawnOutSounds() {
+        assertEquals("キシキシキシキシッ" to "きしきし", tap("キシキシキシキシッ", 5))
+        assertEquals("キュッ" to "きゅっと", tap("キュッ", 0))
+        assertEquals("ドンブラコッコ" to "どんぶらこ", tap("ドンブラコッコ", 6))
+    }
+
+    @Test fun katakanaSpellings() {
+        assertEquals("キャッチ・ボール" to "キャッチボール", tap("キャッチ・ボールを", 6).let { it.first to it.second?.replace("・", "") })
+        assertEquals("エレヴェーター" to "エレベーター", tap("エレヴェーター", 2))
+        assertEquals("コーヒー", top("コーヒ").reading)
+        assertEquals("プロセサー" to "プロセッサー", tap("プロセサー", 3))
+        assertEquals("インタチェンジ" to "インターチェンジ", tap("インタチェンジ", 4))
+        assertEquals("ピッチャー" to "ピッチャー", tap("ピッチャーズ・プレート", 5))
+    }
+
+    @Test fun katakanaLeavesOutSoundAlikes() {
+        assertTrue(lookup.lookup("サーバー").results.none { it.reading == "さば" })
+        assertTrue(lookup.lookup("カード").results.none { it.reading == "かど" })
+        // Japanese words written in katakana are still found.
+        assertEquals("やばい", top("ヤバーイ").reading)
+        assertEquals("サボる", top("サボった").reading)
+        assertTrue(lookup.lookup("ヒト").results.any { "人" == it.expression || it.otherForms.any { f -> f.first == "人" } })
+    }
+
     @Test fun emphaticAndColloquial() {
         assertEquals("凄い", top("すっごーーい！").expression)
         assertEquals("食べる", top("食べてる").expression)

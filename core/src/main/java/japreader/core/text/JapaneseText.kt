@@ -15,6 +15,46 @@ object JapaneseText {
     fun isKatakana(c: Char) = c.code in KATAKANA_START..KATAKANA_END
     fun isKana(c: Char) = isHiragana(c) || isKatakana(c) || c == 'ー'
 
+    /** A letter of a katakana word: katakana, ー, or their half-width forms. */
+    fun inKatakanaWord(c: Char) = isKatakana(c) || c == 'ー' || c in '\uFF66'..'\uFF9F'
+
+    /** Whether the character at [at] is a ・ inside a foreign word or name: キャッチ・ボール. */
+    fun joinsKatakana(text: String, at: Int) = text[at] == '・' && at > 0 && at < text.length - 1 &&
+        inKatakanaWord(text[at - 1]) && inKatakanaWord(text[at + 1])
+
+    /** The unbroken katakana around [at], or null when there is none. */
+    fun katakanaRun(text: String, at: Int): IntRange? {
+        if (at !in text.indices || !inKatakanaWord(text[at])) return null
+        var first = at
+        var last = at
+        while (first > 0 && inKatakanaWord(text[first - 1])) first--
+        while (last < text.length - 1 && inKatakanaWord(text[last + 1])) last++
+        return first..last
+    }
+
+    /**
+     * Ways to write the foreign word [text], itself first: without ・, with バ for ヴァ,
+     * ウィ or ウイ, イヤ or イア, and, with [ending], with or without ー at the end (コンピュータ).
+     * Only [text] when it is not all katakana.
+     */
+    fun katakanaSpellings(text: String, ending: Boolean = true): List<String> {
+        if (text.isEmpty() || !text.all { inKatakanaWord(it) || it == '・' } || text.last() == '・') return listOf(text)
+        val plain = Normalizer.normalize(text, Normalizer.Form.NFKC)
+        var set = linkedSetOf(text, plain, plain.replace("・", ""))
+        if (plain.length < 3) return set.toList()
+        fun also(change: (String) -> String) { set = set.flatMapTo(linkedSetOf()) { listOf(it, change(it)) } }
+        also { V_SOUNDS.fold(it) { s, (v, b) -> s.replace(v, b) } }
+        also { s -> W_SOUNDS.fold(s) { t, (small, big) -> t.replace(small, big) } }
+        also { s -> W_SOUNDS.fold(s) { t, (small, big) -> t.replace(big, small) } }
+        also { it.replace("イア", "イヤ") }
+        also { it.replace("イヤ", "イア") }
+        if (ending) also { if (it.endsWith('ー')) it.dropLast(1) else it + 'ー' }
+        return set.toList()
+    }
+
+    private val V_SOUNDS = listOf("ヴァ" to "バ", "ヴィ" to "ビ", "ヴェ" to "ベ", "ヴォ" to "ボ", "ヴュ" to "ビュ", "ヴ" to "ブ")
+    private val W_SOUNDS = listOf("ウィ" to "ウイ", "ウェ" to "ウエ", "ウォ" to "ウオ")
+
     /** Kanji in the Basic Multilingual Plane; for text, prefer [containsKanji] or the code point version. */
     fun isKanji(c: Char) = isKanji(c.code)
 

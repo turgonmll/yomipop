@@ -6,6 +6,7 @@ import android.net.Uri
 import japreader.core.deinflect.Deinflector
 import japreader.core.dict.DictionaryInfo
 import japreader.core.dict.SqliteTermStore
+import japreader.core.dict.TermRow
 import japreader.core.dict.YomitanImporter
 import japreader.core.furigana.DictionaryReadings
 import japreader.core.furigana.Furigana
@@ -162,8 +163,8 @@ object Engine {
             ?: error("Could not open the file")
     }
 
-    /** Download a dictionary .zip, then import it. */
-    fun importFromUrl(url: String, name: String) = runImport(name) { file ->
+    /** Download a dictionary .zip, then import the terms [keepTerm] accepts. */
+    fun importFromUrl(url: String, name: String, keepTerm: (TermRow) -> Boolean = { true }) = runImport(name, keepTerm) { file ->
         val conn = openHttp(url, readTimeoutMs = 60_000)
         try {
             if (conn.responseCode != 200) error("Download failed: HTTP ${conn.responseCode}")
@@ -189,7 +190,7 @@ object Engine {
     }
 
     /** Queues an import; imports run one at a time, in the order they were asked for. */
-    private fun runImport(name: String, fetch: (File) -> Unit) {
+    private fun runImport(name: String, keepTerm: (TermRow) -> Boolean = { true }, fetch: (File) -> Unit) {
         synchronized(_queue) {
             if (name in _queue.value) return
             if (_queue.value.isEmpty()) _results.value = emptyList()
@@ -202,7 +203,7 @@ object Engine {
                 try {
                     _importState.value = ImportState.Running(name, "Preparing", null)
                     fetch(file)
-                    val id = YomitanImporter(store).import(file) { done, total ->
+                    val id = YomitanImporter(store).import(file, keepTerm) { done, total ->
                         _importState.value = ImportState.Running(name, "Importing $done / $total files", done.toFloat() / total)
                     }
                     val title = store.dictionaries().firstOrNull { it.id == id }?.title ?: name
